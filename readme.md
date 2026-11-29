@@ -59,8 +59,7 @@ You will have to build every part of the [ecosystem](https://github.com/Vodes?ta
 
 Run Gradle with JDK 21.
 
-Build configuration is read from environment variables, Gradle properties, `local.properties`,
-`iosApp/Config/Local.xcconfig`, and an optional root `.env`, in that order.
+Build configuration is read from environment variables and an optional root `.env`, in that order.
 The `.env` file uses the same format as Styx-2.
 
 ### Before running (if on MacOS)

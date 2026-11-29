@@ -1,5 +1,4 @@
 import io.github.klahap.dotenv.DotEnvBuilder
-import java.util.Properties
 
 plugins {
     alias(libs.plugins.multiplatform)
@@ -24,31 +23,18 @@ version = "0.3.0-rc1"
 val appVersionCode = 17
 val iosMarketingVersion = project.version.toString().substringBefore('-')
 
-val localProperties by lazy {
-    Properties().apply {
-        listOf(
-            rootProject.file("iosApp/Config/Local.xcconfig"),
-            rootProject.file("local.properties"),
-        ).filter { it.isFile }.forEach { file ->
-            file.inputStream().use(::load)
-        }
-    }
-}
-
 val dotEnv by lazy {
     DotEnvBuilder.dotEnv { addFileIfExists(rootProject.file(".env")) }
 }
 
-fun localConfig(name: String): String? =
+fun envConfig(name: String): String? =
     System.getenv(name)?.takeIf { it.isNotBlank() }
-        ?: providers.gradleProperty(name).orNull?.takeIf { it.isNotBlank() }
-        ?: localProperties.getProperty(name)?.takeIf { it.isNotBlank() }
         ?: dotEnv[name]?.takeIf { it.isNotBlank() }
 
-fun requiredLocalConfig(name: String) =
+fun requiredEnvConfig(name: String) =
     providers.provider {
-        localConfig(name)
-            ?: error("Missing $name. Add it to local.properties, ~/.gradle/gradle.properties, -P$name=..., or ORG_GRADLE_PROJECT_$name.")
+        envConfig(name)
+            ?: error("Missing $name. Set it as an environment variable or in the root .env file.")
     }
 
 kotlin {
@@ -119,11 +105,11 @@ android {
 
     signingConfigs {
         create("release") {
-            storeFile = localConfig("KEY_FILE_PATH").orEmpty()
+            storeFile = envConfig("KEY_FILE_PATH").orEmpty()
                 .let { if (it.isBlank()) file("../styx2m.jks") else File(it) }
-            storePassword = localConfig("STYX_SIGNING_KEY_PASS")
-            keyAlias = localConfig("STYX_SIGNING_ALIAS")
-            keyPassword = localConfig("STYX_SIGNING_KEY_PASS")
+            storePassword = envConfig("STYX_SIGNING_KEY_PASS")
+            keyAlias = envConfig("STYX_SIGNING_ALIAS")
+            keyPassword = envConfig("STYX_SIGNING_KEY_PASS")
         }
     }
 
@@ -173,14 +159,14 @@ android {
 }
 
 buildConfig {
-    val siteURL = requiredLocalConfig("STYX_SITEURL")
-    buildConfigField("DEBUG_TOKEN", localConfig("STYX_DEBUGTOKEN"))
+    val siteURL = requiredEnvConfig("STYX_SITEURL")
+    buildConfigField("DEBUG_TOKEN", envConfig("STYX_DEBUGTOKEN"))
     buildConfigField("APP_NAME", "Styx2m")
     buildConfigField("APP_VERSION", provider { "${project.version}" })
-    buildConfigField("APP_SECRET", requiredLocalConfig("STYX_SECRET"))
-    buildConfigField("BASE_URL", requiredLocalConfig("STYX_BASEURL")) // Example: https://api.company.com
+    buildConfigField("APP_SECRET", requiredEnvConfig("STYX_SECRET"))
+    buildConfigField("BASE_URL", requiredEnvConfig("STYX_BASEURL")) // Example: https://api.company.com
     buildConfigField("SITE_URL", siteURL) // Example: https://company.com
-    buildConfigField("IMAGE_URL", requiredLocalConfig("STYX_IMAGEURL")) // Example: https://images.company.com
+    buildConfigField("IMAGE_URL", requiredEnvConfig("STYX_IMAGEURL")) // Example: https://images.company.com
     buildConfigField("SITE", siteURL.map { it.removePrefix("https://").removePrefix("http://").trimEnd('/') })
     buildConfigField("BUILD_TIME", (System.currentTimeMillis() / 1000))
     buildConfigField("VERSION_CHECK_URL", "https://api.github.com/repos/Vodes/Styx-2m/tags")
