@@ -9,19 +9,12 @@ abstract class MpvKitPlayerBridge {
     var onEvent: ((eventName: String) -> Unit)? = null
 
     abstract fun create(
-        videoOutputDriver: String,
-        gpuApi: String,
-        profile: String,
-        hwdec: String,
-        deband: Boolean,
-        debandIterations: String,
-        dither10bit: Boolean,
-        blendSubtitles: Boolean,
+        hardwareDecoding: Boolean,
         slang: String,
         alang: String,
     )
     abstract fun destroy()
-    abstract fun getPlayerView(gpuApi: String): UIView
+    abstract fun getPlayerView(): UIView
     abstract fun resizeSurface(width: Int, height: Int)
 
     abstract fun loadFile(path: String, startAt: Double)
@@ -31,18 +24,4 @@ abstract class MpvKitPlayerBridge {
     abstract fun setAudioTrack(id: Int)
     abstract fun setSubtitleTrack(id: Int)
     abstract fun showMessage(message: String, durationMillis: Int)
-
-    abstract fun getTrackCount(): Int
-    abstract fun getTrackType(index: Int): String?
-    abstract fun getTrackId(index: Int): Int
-    abstract fun getTrackLang(index: Int): String?
-    abstract fun getTrackTitle(index: Int): String?
-    abstract fun getTrackCodec(index: Int): String?
-    abstract fun isTrackDefault(index: Int): Boolean
-    abstract fun isTrackForced(index: Int): Boolean
-    abstract fun isTrackSelected(index: Int): Boolean
-
-    abstract fun getChapterCount(): Int
-    abstract fun getChapterTitle(index: Int): String?
-    abstract fun getChapterTime(index: Int): Double
 }

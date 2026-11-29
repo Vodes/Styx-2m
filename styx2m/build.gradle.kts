@@ -18,6 +18,10 @@ repositories {
     mavenLocal()
 }
 
+apply(from = rootProject.file("gradle/mpv-build.gradle.kts"))
+val mpvAarDependency: String by extra
+val mpvLibcxxDir: File by extra
+
 version = "0.3.0-rc1"
 
 val appVersionCode = 17
@@ -75,7 +79,7 @@ kotlin {
             implementation(libs.androidx.activityCompose)
             implementation(libs.compose.uitooling)
             implementation(libs.kotlinx.coroutines.android)
-            implementation(libs.android.libmpv)
+            implementation(mpvAarDependency)
             implementation(libs.androidx.media3.exoplayer)
             implementation(libs.androidx.media3.ui)
             implementation(libs.jellyfin.media3.ffmpeg.decoder)
@@ -137,6 +141,7 @@ android {
         manifest.srcFile("src/androidMain/AndroidManifest.xml")
         res.srcDirs("src/androidMain/res")
         resources.srcDirs("src/commonMain/resources")
+        jniLibs.srcDir(mpvLibcxxDir)
     }
 
     packaging {

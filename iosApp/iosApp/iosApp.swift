@@ -5,8 +5,8 @@ import ComposeApp
 @main
 struct iosApp: App {
     init() {
-        VlcKitBridgeKt.instantiateVlcKitBridge = {
-            VlcKitBridgeImpl()
+        MpvKitBridgeKt.instantiateMpvKitBridge = {
+            MpvKitBridgeImpl()
         }
     }
 

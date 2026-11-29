@@ -7,20 +7,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.viewinterop.UIKitInteropProperties
 import androidx.compose.ui.viewinterop.UIKitView
-import com.russhwolf.settings.get
-import moe.styx.common.compose.settings
 import moe.styx.common.compose.utils.MpvPreferences
 import moe.styx.common.data.MediaPreferences
+import moe.styx.common.json
 import moe.styx.common.util.Log
 import moe.styx.styx2m.misc.Chapter
+import moe.styx.styx2m.misc.Track
+import moe.styx.styx2m.misc.toPlayerTrack
 import moe.styx.styx2m.player.PlaybackSource
 import moe.styx.styx2m.player.PlaybackStatus
 import moe.styx.styx2m.player.PlayerBackendCapabilities
 import moe.styx.styx2m.player.PlayerBackendId
 import moe.styx.styx2m.player.PlayerBackendSink
 import moe.styx.styx2m.player.PlayerBackendWithSurface
-import moe.styx.styx2m.player.PlayerTrack
-import moe.styx.styx2m.player.PlayerTrackType
 
 class MpvKitIosBackend(
     private val sink: PlayerBackendSink,
@@ -92,13 +91,12 @@ class MpvKitIosBackend(
     @Composable
     override fun RenderSurface(modifier: Modifier, preferences: MediaPreferences?) {
         val options = remember(preferences) { MpvKitOptions.from(preferences) }
-        val renderView = remember(options.gpuApi) { bridge.getPlayerView(options.gpuApi) }
+        val renderView = remember { bridge.getPlayerView() }
         ensureInitialized(options)
 
         UIKitView(
             factory = { renderView },
             modifier = modifier.fillMaxSize().onSizeChanged {
-                Log.d("MPVKit") { "Compose render size: ${it.width}x${it.height}" }
                 bridge.resizeSurface(it.width, it.height)
             },
             update = {
@@ -125,7 +123,13 @@ class MpvKitIosBackend(
                 }
                 "paused-for-cache" -> {
                     val buffering = value as? Boolean ?: return@letProperty
-                    if (playerInitialized) updateStatus(if (buffering) PlaybackStatus.Buffering else if (isPaused) PlaybackStatus.Paused else PlaybackStatus.Playing)
+                    if (playerInitialized) {
+                        updateStatus(
+                            if (buffering) PlaybackStatus.Buffering
+                            else if (isPaused) PlaybackStatus.Paused
+                            else PlaybackStatus.Playing
+                        )
+                    }
                 }
                 "seeking" -> {
                     val seeking = value as? Boolean ?: return@letProperty
@@ -138,6 +142,22 @@ class MpvKitIosBackend(
                     }
                 }
                 "metadata/by-key/title" -> (value as? String)?.trim()?.takeIf(String::isNotBlank)?.let(sink::onMediaTitle)
+                "track-list" -> {
+                    val raw = value as? String ?: return@letProperty
+                    runCatching {
+                        sink.onTracks(json.decodeFromString<List<Track>>(raw).map(Track::toPlayerTrack))
+                    }.onFailure {
+                        sink.onError("MPV", "Failed to parse track-list!", it)
+                    }
+                }
+                "chapter-list" -> {
+                    val raw = value as? String ?: return@letProperty
+                    runCatching {
+                        sink.onChapters(json.decodeFromString<List<Chapter>>(raw))
+                    }.onFailure {
+                        sink.onError("MPV", "Failed to parse chapter-list!", it)
+                    }
+                }
                 else -> Log.d("MPVKit") { "Property changed - $name: $value" }
             }
         }
@@ -146,24 +166,22 @@ class MpvKitIosBackend(
             when (eventName) {
                 "file-loaded" -> {
                     playerInitialized = true
-                    updateTracks()
-                    updateChapters()
                     updateStatus(if (isPaused) PlaybackStatus.Paused else PlaybackStatus.Playing)
                 }
+                "playback-restart" -> {
+                    if (!playerInitialized) {
+                        playerInitialized = true
+                        bridge.setPaused(false)
+                    }
+                }
                 "end-file" -> updateStatus(PlaybackStatus.EOF)
+                "error" -> sink.onError("MPV", "MPV playback error.")
                 else -> Log.d("MPVKit") { "Event - $eventName" }
             }
         }
 
         bridge.create(
-            videoOutputDriver = options.videoOutputDriver,
-            gpuApi = options.gpuApi,
-            profile = options.profile,
-            hwdec = options.hwdec,
-            deband = options.deband,
-            debandIterations = options.debandIterations,
-            dither10bit = options.dither10bit,
-            blendSubtitles = options.blendSubtitles,
+            hardwareDecoding = options.hardwareDecoding,
             slang = options.slang,
             alang = options.alang,
         )
@@ -172,40 +190,6 @@ class MpvKitIosBackend(
             pendingLoad = null
             load(source, startAt)
         }
-    }
-
-    private fun updateTracks() {
-        val tracks = (0 until bridge.getTrackCount()).mapNotNull { index ->
-            val type = when (bridge.getTrackType(index)?.lowercase()) {
-                "audio" -> PlayerTrackType.AUDIO
-                "sub" -> PlayerTrackType.SUBTITLE
-                "video" -> PlayerTrackType.VIDEO
-                else -> PlayerTrackType.UNKNOWN
-            }
-            if (type == PlayerTrackType.UNKNOWN) return@mapNotNull null
-
-            PlayerTrack(
-                id = bridge.getTrackId(index),
-                type = type,
-                title = bridge.getTrackTitle(index),
-                language = bridge.getTrackLang(index),
-                isDefault = bridge.isTrackDefault(index),
-                isForced = bridge.isTrackForced(index),
-                isSelected = bridge.isTrackSelected(index),
-                codec = bridge.getTrackCodec(index)
-            )
-        }
-        sink.onTracks(tracks)
-    }
-
-    private fun updateChapters() {
-        val chapters = (0 until bridge.getChapterCount()).map { index ->
-            Chapter(
-                title = bridge.getChapterTitle(index) ?: "Chapter ${index + 1}",
-                time = bridge.getChapterTime(index).toFloat()
-            )
-        }
-        sink.onChapters(chapters)
     }
 
     private fun updateStatus(status: PlaybackStatus) {
@@ -221,14 +205,7 @@ class MpvKitIosBackend(
 }
 
 private data class MpvKitOptions(
-    val videoOutputDriver: String,
-    val gpuApi: String,
-    val profile: String,
-    val hwdec: String,
-    val deband: Boolean,
-    val debandIterations: String,
-    val dither10bit: Boolean,
-    val blendSubtitles: Boolean,
+    val hardwareDecoding: Boolean,
     val slang: String,
     val alang: String,
 ) {
@@ -236,18 +213,7 @@ private data class MpvKitOptions(
         fun from(mediaPreferences: MediaPreferences?): MpvKitOptions {
             val pref = MpvPreferences.getOrDefault()
             return MpvKitOptions(
-                videoOutputDriver = pref.videoOutputDriver,
-                gpuApi = pref.gpuAPI,
-                profile = pref.getPlatformProfile(),
-                hwdec = when (settings["hwdec", "copy"]) {
-                    "yes" -> "videotoolbox"
-                    "copy" -> "videotoolbox-copy"
-                    else -> "no"
-                },
-                deband = pref.deband,
-                debandIterations = pref.debandIterations,
-                dither10bit = pref.dither10bit,
-                blendSubtitles = pref.blendSubs,
+                hardwareDecoding = pref.hwDecoding,
                 slang = pref.getSlangArg(mediaPreferences),
                 alang = pref.getAlangArg(mediaPreferences),
             )

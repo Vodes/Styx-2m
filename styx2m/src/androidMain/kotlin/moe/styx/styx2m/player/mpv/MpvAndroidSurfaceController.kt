@@ -1,0 +1,340 @@
+package moe.styx.styx2m.player.mpv
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.os.Handler
+import android.os.Looper
+import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import com.edde746.mpv.MpvPlaceholderSurface
+import com.edde746.mpv.MpvPlayer
+import com.edde746.mpv.VideoRectPolicy
+import moe.styx.common.util.Log
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * Owns Android SurfaceViews, placeholder fallback surface, surface-generation handoffs,
+ * and `vo=mediacodec` video-rect layout.
+ */
+internal class MpvAndroidSurfaceController(
+    private val operationQueue: MpvOperationQueue,
+    private val isDisposing: () -> Boolean,
+    private val currentPlayer: () -> MpvPlayer?,
+    private val isPlaneActive: () -> Boolean,
+    private val isPlaneRequested: () -> Boolean
+) {
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    @Volatile var placeholder: MpvPlaceholderSurface? = null
+    private var dualSurfaceEnabled = false
+
+    private var surfaceContainer: FrameLayout? = null
+    private var videoSurfaceView: SurfaceView? = null
+    private var osdSurfaceView: SurfaceView? = null
+
+    @Volatile private var pendingVideoSurface: Surface? = null
+    @Volatile private var pendingOsdSurface: Surface? = null
+    @Volatile private var attachedVideoSurface: Surface? = null
+    @Volatile private var attachedOsdSurface: Surface? = null
+    @Volatile private var videoGeneration = 0L
+    @Volatile private var osdGeneration = 0L
+    @Volatile private var attachedVideoGeneration = -1L
+    @Volatile private var attachedOsdGeneration = -1L
+    @Volatile private var lastSurfaceWidth = 0
+    @Volatile private var lastSurfaceHeight = 0
+    @Volatile private var lastAppliedSurfaceSize: String? = null
+
+    @Volatile private var videoDisplayWidth = 0
+    @Volatile private var videoDisplayHeight = 0
+    private val lastPublishedVideoRect = AtomicReference<VideoRectPolicy.Rect?>(null)
+
+    private inner class MpvSurfaceContainer(context: Context) : FrameLayout(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            val videoView = videoSurfaceView ?: return
+            val planeSize = computePlaneVideoSize(measuredWidth, measuredHeight) ?: return
+            videoView.measure(
+                MeasureSpec.makeMeasureSpec(planeSize.width, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(planeSize.height, MeasureSpec.EXACTLY)
+            )
+        }
+
+        override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+            super.onLayout(changed, left, top, right, bottom)
+            val width = right - left
+            val height = bottom - top
+            val videoView = videoSurfaceView ?: return
+            val planeSize = computePlaneVideoSize(width, height)
+            if (planeSize != null) {
+                val childLeft = (width - planeSize.width) / 2
+                val childTop = (height - planeSize.height) / 2
+                videoView.layout(childLeft, childTop, childLeft + planeSize.width, childTop + planeSize.height)
+                post { publishCurrentVideoRect(force = changed) }
+            }
+        }
+    }
+
+    fun createSurfaceContainer(context: Context, dualSurface: Boolean): FrameLayout {
+        dualSurfaceEnabled = dualSurface
+        return MpvSurfaceContainer(context).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            setBackgroundColor(Color.BLACK)
+            clipChildren = true
+
+            val videoView = SurfaceView(context).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                setZOrderOnTop(false)
+                setZOrderMediaOverlay(false)
+                holder.addCallback(videoSurfaceCallback)
+            }
+            addView(videoView)
+            videoSurfaceView = videoView
+
+            if (dualSurface) {
+                val osdView = SurfaceView(context).apply {
+                    layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    holder.setFormat(PixelFormat.TRANSLUCENT)
+                    setZOrderOnTop(false)
+                    setZOrderMediaOverlay(true)
+                    holder.addCallback(osdSurfaceCallback)
+                }
+                addView(osdView)
+                osdSurfaceView = osdView
+            }
+
+            surfaceContainer = this
+        }
+    }
+
+    fun updateVideoDisplayWidth(width: Int) {
+        videoDisplayWidth = width.coerceAtLeast(0)
+        requestPlaneLayout(forceRectPublish = true)
+    }
+
+    fun updateVideoDisplayHeight(height: Int) {
+        videoDisplayHeight = height.coerceAtLeast(0)
+        requestPlaneLayout(forceRectPublish = true)
+    }
+
+    fun prepareForRenderer(onPlane: Boolean) {
+        postOnMain {
+            if (isDisposing()) return@postOnMain
+            if (onPlane) {
+                osdSurfaceView?.visibility = View.VISIBLE
+            }
+            surfaceContainer?.requestLayout()
+        }
+    }
+
+    fun applyRendererViews(onPlane: Boolean) {
+        postOnMain {
+            if (isDisposing()) return@postOnMain
+            osdSurfaceView?.visibility = if (onPlane) View.VISIBLE else View.GONE
+            if (onPlane) {
+                lastPublishedVideoRect.set(null)
+            }
+            surfaceContainer?.requestLayout()
+        }
+    }
+
+    fun attachCurrentSurfacesLocked(mpv: MpvPlayer, targetRenderer: String? = null) {
+        val fallbackSurface = placeholder?.surface ?: return
+        val realVideo = pendingVideoSurface?.takeIf { it.isValid }
+        val videoSurface = realVideo ?: fallbackSurface
+        val targetVideoGen = if (realVideo != null) videoGeneration else 0L
+
+        val desiredPlane = dualSurfaceEnabled &&
+            (targetRenderer == "mediacodec" || (targetRenderer == null && isPlaneActive()))
+        val osdSurface = if (desiredPlane && realVideo != null) pendingOsdSurface?.takeIf { it.isValid } else null
+        val targetOsdGen = if (osdSurface != null) osdGeneration else 0L
+
+        val needsAttach = targetRenderer != null ||
+            videoSurface !== attachedVideoSurface ||
+            osdSurface !== attachedOsdSurface ||
+            targetVideoGen != attachedVideoGeneration ||
+            targetOsdGen != attachedOsdGeneration
+
+        if (!needsAttach) return
+
+        val effectiveRenderer = targetRenderer?.takeIf {
+            videoSurface === attachedVideoSurface && targetVideoGen == attachedVideoGeneration
+        }
+        val needsVideoSwapBeforeVoChange = targetRenderer != null && effectiveRenderer == null
+        if (needsVideoSwapBeforeVoChange) {
+            mpv.attachSurfaces(videoSurface, osdSurface, targetVideoGen, targetOsdGen, null)
+            mpv.attachSurfaces(videoSurface, osdSurface, targetVideoGen, targetOsdGen, targetRenderer)
+        } else {
+            mpv.attachSurfaces(videoSurface, osdSurface, targetVideoGen, targetOsdGen, effectiveRenderer)
+        }
+
+        attachedVideoSurface = videoSurface
+        attachedOsdSurface = osdSurface
+        attachedVideoGeneration = targetVideoGen
+        attachedOsdGeneration = targetOsdGen
+
+        if (!desiredPlane && realVideo != null && lastSurfaceWidth > 0 && lastSurfaceHeight > 0) {
+            val sizeStr = "${lastSurfaceWidth}x$lastSurfaceHeight"
+            lastAppliedSurfaceSize = sizeStr
+            runCatching { mpv.setProperty("android-surface-size", sizeStr) }
+        }
+        if (desiredPlane && realVideo != null) {
+            requestPlaneLayout(forceRectPublish = true)
+        }
+    }
+
+    fun detachViews(): MpvPlaceholderSurface? {
+        videoSurfaceView?.holder?.removeCallback(videoSurfaceCallback)
+        osdSurfaceView?.holder?.removeCallback(osdSurfaceCallback)
+        videoSurfaceView = null
+        osdSurfaceView = null
+        surfaceContainer = null
+        pendingVideoSurface = null
+        pendingOsdSurface = null
+        attachedVideoSurface = null
+        attachedOsdSurface = null
+        return placeholder.also { placeholder = null }
+    }
+
+    private fun computePlaneVideoSize(containerWidth: Int, containerHeight: Int): VideoRectPolicy.Size? {
+        if (!dualSurfaceEnabled || isDisposing() || !isPlaneRequested() || !isPlaneActive()) return null
+        return VideoRectPolicy.sizeFor(
+            containerWidth = containerWidth,
+            containerHeight = containerHeight,
+            videoWidth = videoDisplayWidth,
+            videoHeight = videoDisplayHeight
+        )
+    }
+
+    private fun requestPlaneLayout(forceRectPublish: Boolean = false) {
+        if (!dualSurfaceEnabled || isDisposing()) return
+        postOnMain {
+            if (isDisposing() || !isPlaneRequested() || !isPlaneActive()) return@postOnMain
+            if (forceRectPublish) lastPublishedVideoRect.set(null)
+            val container = surfaceContainer ?: return@postOnMain
+            container.requestLayout()
+            publishCurrentVideoRect(force = forceRectPublish)
+        }
+    }
+
+    private fun publishCurrentVideoRect(force: Boolean = false) {
+        if (!dualSurfaceEnabled || isDisposing() || !isPlaneRequested() || !isPlaneActive()) return
+        if (force) lastPublishedVideoRect.set(null)
+        val videoView = videoSurfaceView ?: return
+        val osdView = osdSurfaceView ?: return
+        if (videoView.isLayoutRequested || osdView.isLayoutRequested) return
+
+        val rect = VideoRectPolicy.rectFor(
+            viewportWidth = osdView.width,
+            viewportHeight = osdView.height,
+            left = videoView.left - osdView.left,
+            top = videoView.top - osdView.top,
+            right = videoView.right - osdView.left,
+            bottom = videoView.bottom - osdView.top
+        ) ?: return
+
+        if (lastPublishedVideoRect.getAndSet(rect) == rect) return
+        operationQueue.launch("videoRect") {
+            if (!isPlaneActive() || isDisposing()) return@launch
+            currentPlayer()?.setProperty("vo-mediacodec-video-rect", rect.propertyValue())
+        }
+    }
+
+    private val videoSurfaceCallback = object : SurfaceHolder.Callback {
+        override fun surfaceCreated(holder: SurfaceHolder) {
+            pendingVideoSurface = holder.surface.takeIf { it.isValid }
+            videoGeneration += 1L
+            scheduleSurfaceSync("videoSurfaceCreated")
+        }
+
+        override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+            if (width > 0 && height > 0) {
+                lastSurfaceWidth = width
+                lastSurfaceHeight = height
+            }
+            if (dualSurfaceEnabled && isPlaneActive()) {
+                postOnMain { publishCurrentVideoRect(force = true) }
+            } else if (width > 0 && height > 0) {
+                val sizeStr = "${width}x$height"
+                if (sizeStr != lastAppliedSurfaceSize) {
+                    lastAppliedSurfaceSize = sizeStr
+                    operationQueue.launch("surfaceSize") {
+                        currentPlayer()?.setProperty("android-surface-size", sizeStr)
+                    }
+                }
+            }
+        }
+
+        override fun surfaceDestroyed(holder: SurfaceHolder) {
+            pendingVideoSurface = null
+            handoffDestroyedSurface("videoSurfaceDestroyed")
+        }
+    }
+
+    private val osdSurfaceCallback = object : SurfaceHolder.Callback {
+        override fun surfaceCreated(holder: SurfaceHolder) {
+            pendingOsdSurface = holder.surface.takeIf { it.isValid }
+            osdGeneration += 1L
+            scheduleSurfaceSync("osdSurfaceCreated")
+        }
+
+        override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+            postOnMain { publishCurrentVideoRect(force = true) }
+        }
+
+        override fun surfaceDestroyed(holder: SurfaceHolder) {
+            pendingOsdSurface = null
+            handoffDestroyedSurface("osdSurfaceDestroyed")
+        }
+    }
+
+    private fun scheduleSurfaceSync(reason: String) {
+        if (isDisposing()) return
+        operationQueue.launch(reason) {
+            val mpv = currentPlayer() ?: return@launch
+            attachCurrentSurfacesLocked(mpv)
+        }
+    }
+
+    private fun handoffDestroyedSurface(reason: String) {
+        if (isDisposing() || currentPlayer() == null) return
+        val latch = CountDownLatch(1)
+        operationQueue.launch(reason, timeoutMs = SURFACE_HANDOFF_TIMEOUT_MS) {
+            try {
+                val mpv = currentPlayer() ?: return@launch
+                attachCurrentSurfacesLocked(mpv)
+            } finally {
+                latch.countDown()
+            }
+        }
+        val completed = runCatching {
+            latch.await(SURFACE_HANDOFF_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        }.getOrDefault(false)
+        if (!completed) {
+            Log.w("MPV") { "Timed out waiting for $reason handoff" }
+        }
+    }
+
+    private fun postOnMain(block: () -> Unit) {
+        mainHandler.post(block)
+    }
+
+    private companion object {
+        const val SURFACE_HANDOFF_TIMEOUT_MS = 2_000L
+    }
+}

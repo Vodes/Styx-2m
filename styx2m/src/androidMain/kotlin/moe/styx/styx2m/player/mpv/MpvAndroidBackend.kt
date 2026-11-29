@@ -1,24 +1,28 @@
 package moe.styx.styx2m.player.mpv
 
 import android.content.Context
-import android.view.SurfaceHolder
-import android.view.SurfaceView
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
-import com.russhwolf.settings.get
-import dev.jdtech.mpv.MPVLib
-import moe.styx.common.compose.AppContextImpl.appConfig
-import moe.styx.common.compose.settings
-import moe.styx.common.compose.utils.MpvPreferences
+import com.edde746.mpv.EndFileReason
+import com.edde746.mpv.GlCapabilities
+import com.edde746.mpv.LogLevel
+import com.edde746.mpv.MpvEvent
+import com.edde746.mpv.MpvPlaceholderSurface
+import com.edde746.mpv.MpvPlayer
+import com.edde746.mpv.PropertyChange
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import moe.styx.common.data.MediaPreferences
-import moe.styx.common.extension.eqI
 import moe.styx.common.json
 import moe.styx.common.util.Log
-import moe.styx.common.util.SYSTEMFILES
 import moe.styx.styx2m.misc.Track
 import moe.styx.styx2m.misc.toPlayerTrack
 import moe.styx.styx2m.player.PlaybackSource
@@ -27,8 +31,7 @@ import moe.styx.styx2m.player.PlayerBackendCapabilities
 import moe.styx.styx2m.player.PlayerBackendId
 import moe.styx.styx2m.player.PlayerBackendSink
 import moe.styx.styx2m.player.PlayerBackendWithSurface
-import okio.Path.Companion.toPath
-import java.io.FileOutputStream
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MpvAndroidBackend(
     private val sink: PlayerBackendSink
@@ -43,90 +46,133 @@ class MpvAndroidBackend(
         supportsHttpStreams = true
     )
 
-    private var playerInitialized = false
-    private var libWasLoaded = false
-    private var isPaused = false
-    private var player: MPVLib? = null
-    private var playbackStatus: PlaybackStatus = PlaybackStatus.Idle
-    private var pendingLoad: Pair<PlaybackSource, Long>? = null
+    private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val operationQueue = MpvOperationQueue()
+    private val initStarted = AtomicBoolean(false)
 
-    private val observer by lazy {
-        object : MPVLib.EventObserver {
-            override fun event(eventId: Int) {
-                when (eventId) {
-                    MPVLib.MpvEvent.MPV_EVENT_SEEK -> {
-                        updateStatus(PlaybackStatus.Seeking)
-                    }
+    @Volatile private var disposing = false
+    @Volatile private var playerInitialized = false
+    @Volatile private var libWasLoaded = false
+    @Volatile private var isPaused = false
+    @Volatile private var playbackStatus: PlaybackStatus = PlaybackStatus.Idle
+    @Volatile private var pendingLoad: Pair<PlaybackSource, Long>? = null
+    @Volatile private var player: MpvPlayer? = null
 
-                    MPVLib.MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
-                        if (!playerInitialized) {
-                            playerInitialized = true
-                            player?.setPropertyBoolean("pause", false)
+    private val surfaceController: MpvAndroidSurfaceController = MpvAndroidSurfaceController(
+        operationQueue = operationQueue,
+        isDisposing = { disposing },
+        currentPlayer = { player },
+        isPlaneActive = { videoRouter.isPlaneActive },
+        isPlaneRequested = { videoRouter.isPlaneRequested }
+    )
+
+    private val videoRouter: MpvAndroidVideoRouter = MpvAndroidVideoRouter(
+        operationQueue = operationQueue,
+        surfaceController = surfaceController,
+        isDisposing = { disposing },
+        currentPlayer = { player }
+    )
+
+    private val mpvListener = object : MpvPlayer.Listener {
+        override fun onEvent(event: MpvEvent) {
+            when (event) {
+                is MpvEvent.PlaybackRestart -> {
+                    if (!playerInitialized) {
+                        playerInitialized = true
+                        operationQueue.launch("unpause") {
+                            player?.setProperty("pause", false)
                         }
                     }
-
-                    else -> Unit
                 }
-            }
 
-            override fun eventProperty(property: String) {}
+                is MpvEvent.EndFile -> {
+                    when (event.reason) {
+                        EndFileReason.Eof -> updateStatus(PlaybackStatus.EOF)
+                        EndFileReason.Error -> {
+                            val detail = event.errorMessage ?: event.error?.name ?: "Unknown mpv error"
+                            sink.onError("MPV", "Playback error: $detail")
+                        }
 
-            override fun eventProperty(property: String, value: Long) {
-                when (property) {
-                    "time-pos" -> sink.onProgress(value)
-                    "duration" -> sink.onDuration(value)
-                    "demuxer-cache-time" -> sink.onCacheEnd(value)
-                    else -> Log.d("MPV") { "Long property changed - $property: $value" }
+                        else -> Unit
+                    }
                 }
-            }
 
-            override fun eventProperty(property: String, value: Double) {
-                when (property) {
-                    "percent-pos" -> sink.onPlaybackPercent(value.toFloat())
-                    else -> Log.d("MPV") { "Double property changed - $property: $value" }
+                is MpvEvent.LogMessage -> {
+                    when (event.level) {
+                        LogLevel.Fatal, LogLevel.Error -> Log.e("MPV") { "[${event.prefix}] ${event.text}" }
+                        LogLevel.Warn -> Log.w("MPV") { "[${event.prefix}] ${event.text}" }
+                        else -> Log.d("MPV") { "[${event.prefix}] ${event.text}" }
+                    }
                 }
-            }
 
-            override fun eventProperty(property: String, value: Boolean) {
-                when (property) {
+                else -> Unit
+            }
+        }
+
+        override fun onPropertyChange(change: PropertyChange) {
+            when (change) {
+                is PropertyChange.Int64 -> when (change.name) {
+                    "time-pos" -> sink.onProgress(change.value)
+                    "duration" -> sink.onDuration(change.value)
+                    "demuxer-cache-time" -> sink.onCacheEnd(change.value)
+                    "dwidth" -> surfaceController.updateVideoDisplayWidth(change.value.toInt())
+                    "dheight" -> surfaceController.updateVideoDisplayHeight(change.value.toInt())
+                    else -> Log.d("MPV") { "Long property changed - ${change.name}: ${change.value}" }
+                }
+
+                is PropertyChange.Double -> when (change.name) {
+                    "percent-pos" -> sink.onPlaybackPercent(change.value.toFloat())
+                    else -> Log.d("MPV") { "Double property changed - ${change.name}: ${change.value}" }
+                }
+
+                is PropertyChange.Flag -> when (change.name) {
                     "pause" -> {
-                        isPaused = value
+                        isPaused = change.value
                         if (isNotBuffering()) {
-                            updateStatus(if (value) PlaybackStatus.Paused else PlaybackStatus.Playing)
+                            updateStatus(if (change.value) PlaybackStatus.Paused else PlaybackStatus.Playing)
                         }
                     }
 
                     "paused-for-cache" -> {
                         if (playerInitialized) {
-                            updateStatus(if (value) PlaybackStatus.Buffering else PlaybackStatus.Playing)
-                        }
-                    }
-
-                    "seeking" -> {
-                        if (isNotBuffering()) {
                             updateStatus(
-                                if (value) PlaybackStatus.Seeking
+                                if (change.value) PlaybackStatus.Buffering
                                 else if (isPaused) PlaybackStatus.Paused
                                 else PlaybackStatus.Playing
                             )
                         }
                     }
 
-                    else -> Log.d("MPV") { "Bool property changed - $property: $value" }
-                }
-            }
+                    "seeking" -> {
+                        if (isNotBuffering()) {
+                            updateStatus(
+                                if (change.value) PlaybackStatus.Seeking
+                                else if (isPaused) PlaybackStatus.Paused
+                                else PlaybackStatus.Playing
+                            )
+                        }
+                    }
 
-            override fun eventProperty(property: String, value: String) {
-                when (property) {
+                    "vo-format-rejected" -> {
+                        if (change.value) {
+                            videoRouter.onVoFormatRejected()
+                        }
+                    }
+
+                    else -> Log.d("MPV") { "Bool property changed - ${change.name}: ${change.value}" }
+                }
+
+                is PropertyChange.Str -> when (change.name) {
                     "metadata/by-key/title" -> {
-                        val title = value.trim()
+                        val title = change.value.trim()
                         if (title.isNotBlank()) {
                             sink.onMediaTitle(title)
                         }
                     }
+
                     "track-list" -> {
                         runCatching {
-                            sink.onTracks(json.decodeFromString<List<Track>>(value).map(Track::toPlayerTrack))
+                            sink.onTracks(json.decodeFromString<List<Track>>(change.value).map(Track::toPlayerTrack))
                         }.onFailure {
                             sink.onError("MPV", "Failed to parse track-list!", it)
                         }
@@ -134,13 +180,37 @@ class MpvAndroidBackend(
 
                     "chapter-list" -> {
                         runCatching {
-                            sink.onChapters(json.decodeFromString(value))
+                            sink.onChapters(json.decodeFromString(change.value))
                         }.onFailure {
                             sink.onError("MPV", "Failed to parse chapter-list!", it)
                         }
                     }
 
-                    else -> Log.d("MPV") { "String property changed - $property: $value" }
+                    "hwdec-current" -> videoRouter.onHwdecCurrentChanged(change.value)
+                    else -> Log.d("MPV") { "String property changed - ${change.name}: ${change.value}" }
+                }
+
+                is PropertyChange.None -> Unit
+            }
+        }
+
+        override fun onHook(player: MpvPlayer, name: String, id: Long) {
+            if (name != "on_preloaded" || disposing) {
+                player.continueHook(id)
+                return
+            }
+
+            uiScope.launch {
+                try {
+                    operationQueue.run(timeoutMs = HOOK_TIMEOUT_MS) {
+                        videoRouter.routePreloaded(player)
+                    }
+                } catch (_: CancellationException) {
+                    Log.d("MPV") { "on_preloaded routing cancelled" }
+                } catch (e: Throwable) {
+                    Log.w("MPV") { "on_preloaded routing failed: ${e.message}" }
+                } finally {
+                    player.continueHook(id)
                 }
             }
         }
@@ -161,184 +231,164 @@ class MpvAndroidBackend(
 
     override fun setPlaying(playing: Boolean) {
         if (playerInitialized) {
-            player?.setPropertyBoolean("pause", !playing)
+            operationQueue.launch("setPlaying") {
+                player?.setProperty("pause", !playing)
+            }
         }
     }
 
     override fun seek(position: Long) {
         if (playerInitialized) {
-            player?.command(arrayOf("set", "time-pos", "$position"))
+            operationQueue.launch("seek") {
+                player?.command("set", "time-pos", "$position")
+            }
         }
     }
 
     override fun setSubtitleTrack(id: Int) {
         if (canChangeTrack()) {
-            player?.command(arrayOf("set", "sub", if (id == -1) "no" else "$id"))
+            operationQueue.launch("setSubtitleTrack") {
+                player?.command("set", "sub", if (id == -1) "no" else "$id")
+            }
         }
     }
 
     override fun setAudioTrack(id: Int) {
         if (canChangeTrack()) {
-            player?.command(arrayOf("set", "audio", "$id"))
+            operationQueue.launch("setAudioTrack") {
+                player?.command("set", "audio", "$id")
+            }
         }
     }
 
     override fun showMessage(message: String, durationMillis: Int) {
         if (libWasLoaded) {
-            player?.command(arrayOf("show-text", message, "$durationMillis"))
+            operationQueue.launch("showMessage") {
+                player?.command("show-text", message, "$durationMillis")
+            }
         }
     }
 
     override fun release() {
-        runCatching {
-            if (libWasLoaded) {
-                player?.removeObserver(observer)
-                player?.destroy()
-            }
-        }.onFailure {
-            sink.onError("MPV", "Failed to release mpv.", it)
-        }
+        if (disposing) return
+        disposing = true
+
+        val placeholderToClose = surfaceController.detachViews()
+        uiScope.cancel()
+        operationQueue.close()
+
+        val playerToClose = player
+        player = null
+
         playerInitialized = false
         libWasLoaded = false
         playbackStatus = PlaybackStatus.Idle
         pendingLoad = null
+
+        if (playerToClose != null || placeholderToClose != null) {
+            Thread({
+                runCatching {
+                    playerToClose?.close()
+                }.onFailure {
+                    sink.onError("MPV", "Failed to release mpv.", it)
+                }
+                runCatching {
+                    placeholderToClose?.close()
+                }.onFailure {
+                    Log.w("MPV") { "Failed to close placeholder surface: ${it.message}" }
+                }
+            }, "mpv-teardown").apply {
+                isDaemon = true
+                start()
+            }
+        }
     }
 
     @Composable
     override fun RenderSurface(modifier: Modifier, preferences: MediaPreferences?) {
         val context = LocalContext.current
-        val holderCallback = remember { surfaceHolderCallback() }
-        ensureInitialized(context, preferences)
+        val dualSurfaceEnabled = remember { MpvSessionConfig.resolveDualSurfaceMode() }
+        ensureInitialized(context, preferences, dualSurfaceEnabled)
 
         AndroidView(
-            factory = { ctx ->
-                SurfaceView(ctx).apply {
-                    holder.addCallback(holderCallback)
-                }
-            },
+            factory = { ctx -> surfaceController.createSurfaceContainer(ctx, dualSurfaceEnabled) },
             modifier = modifier.fillMaxSize()
         )
     }
 
-    private fun ensureInitialized(context: Context, preferences: MediaPreferences?) {
-        if (libWasLoaded) return
+    private fun ensureInitialized(
+        context: Context,
+        preferences: MediaPreferences?,
+        dualSurfaceEnabled: Boolean
+    ) {
+        if (!initStarted.compareAndSet(false, true)) return
 
-        player = MPVLib.create(context)
-        setMPVOptions(context, preferences)
-        player!!.init()
-        initObservers()
-        libWasLoaded = true
-        pendingLoad?.let { (source, startAt) ->
-            pendingLoad = null
-            load(source, startAt)
+        val appContext = context.applicationContext
+        val sessionConfig = MpvSessionConfig.capture(context, preferences, dualSurfaceEnabled)
+
+        operationQueue.launch("initialize", onError = { error ->
+            sink.onError("MPV", "Failed to initialize mpv.", error)
+        }) {
+            if (disposing) return@launch
+
+            val configDir = ensureMpvConfigDirWithFont(appContext)
+            val hasTextureNorm16 = GlCapabilities.textureNorm16
+            val createdPlaceholder = MpvPlaceholderSurface.create()
+            if (disposing) {
+                createdPlaceholder.close()
+                return@launch
+            }
+            surfaceController.placeholder = createdPlaceholder
+
+            lateinit var initialState: InitialRenderState
+            val createdPlayer = try {
+                MpvPlayer.create(appContext, mpvListener, hookTimeoutMillis = HOOK_TIMEOUT_MS) {
+                    initialState = applyMpvInitialOptions(sessionConfig, configDir, hasTextureNorm16)
+                }
+            } catch (error: Throwable) {
+                surfaceController.placeholder = null
+                createdPlaceholder.close()
+                throw error
+            }
+
+            if (disposing) {
+                createdPlayer.close()
+                surfaceController.placeholder = null
+                createdPlaceholder.close()
+                return@launch
+            }
+
+            videoRouter.configure(sessionConfig, initialState, hasTextureNorm16)
+            player = createdPlayer
+            createdPlayer.observeMpvProperties(sessionConfig)
+            surfaceController.attachCurrentSurfacesLocked(createdPlayer)
+
+            libWasLoaded = true
+            pendingLoad?.let { (source, startAt) ->
+                pendingLoad = null
+                dispatchLoad(createdPlayer, source, startAt)
+            }
         }
     }
 
     private fun loadFile(pathOrUrl: String, startAt: Long) {
-        player?.command(arrayOf("set", "start", "$startAt"))
-        player?.command(arrayOf("loadfile", pathOrUrl, "replace"))
-    }
-
-    private fun initObservers() {
-        player?.addObserver(observer)
-
-        arrayOf(
-            Property("track-list", MPVLib.MpvFormat.MPV_FORMAT_STRING),
-            Property("chapter-list", MPVLib.MpvFormat.MPV_FORMAT_STRING),
-            Property("paused-for-cache", MPVLib.MpvFormat.MPV_FORMAT_FLAG),
-            Property("eof-reached", MPVLib.MpvFormat.MPV_FORMAT_FLAG),
-            Property("seekable", MPVLib.MpvFormat.MPV_FORMAT_FLAG),
-            Property("time-pos", MPVLib.MpvFormat.MPV_FORMAT_INT64),
-            Property("percent-pos", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE),
-            Property("duration", MPVLib.MpvFormat.MPV_FORMAT_INT64),
-            Property("pause", MPVLib.MpvFormat.MPV_FORMAT_FLAG),
-            Property("seeking", MPVLib.MpvFormat.MPV_FORMAT_FLAG),
-            Property("demuxer-cache-time", MPVLib.MpvFormat.MPV_FORMAT_INT64),
-            Property("metadata/by-key/title", MPVLib.MpvFormat.MPV_FORMAT_STRING)
-        ).forEach { (name, format) ->
-            player?.observeProperty(name, format)
+        operationQueue.launch("loadfile") {
+            val mpv = player ?: return@launch
+            loadFileInternal(mpv, pathOrUrl, startAt)
         }
     }
 
-    private fun setMPVOptions(context: Context, preferences: MediaPreferences?) {
-        val configDir = appConfig().appStoragePath.toPath() / "mpv"
-        SYSTEMFILES.createDirectory(configDir)
-        if ((SYSTEMFILES.listOrNull(configDir) ?: emptyList()).find { it.name eqI "subfont.ttf" } == null) {
-            runCatching {
-                val fontResource = context.resources.getIdentifier("subfont", "raw", context.packageName)
-                require(fontResource != 0) { "Missing raw resource: subfont" }
-                val fontStream = context.resources.openRawResource(fontResource)
-                val outputFile = configDir / "subfont.ttf"
-                fontStream.copyTo(FileOutputStream(outputFile.toFile()))
-            }.onFailure {
-                Log.e("MPV", exception = it) { "Failed to copy font to mpv config dir." }
-            }.onSuccess {
-                Log.i("MPV") { "Copied subfont.ttf file to mpv config dir." }
-            }
+    private fun dispatchLoad(mpv: MpvPlayer, source: PlaybackSource, startAt: Long) {
+        when (source) {
+            is PlaybackSource.LocalFile -> loadFileInternal(mpv, source.path, startAt)
+            is PlaybackSource.RemoteUrl -> loadFileInternal(mpv, source.url, startAt)
+            is PlaybackSource.Unavailable -> mpv.command("show-text", source.message, "5000")
         }
-
-        val pref = MpvPreferences.getOrDefault()
-        player?.setOptionString("config", "yes")
-        player?.setOptionString("config-dir", configDir.toString())
-        player?.setOptionString("profile", pref.getPlatformProfile())
-        if (pref.profile == "normal") {
-            player?.setOptionString("scale", "catmull_rom")
-            player?.setOptionString("cscale", "bilinear")
-            player?.setOptionString("dscale", "bilinear")
-        }
-
-        player?.setOptionString("dither", if (pref.profile == "high") "fruit" else "ordered")
-        player?.setOptionString("gpu-api", pref.gpuAPI)
-        player?.setOptionString("gpu-context", "android")
-        player?.setOptionString("opengl-es", "yes")
-        player?.setOptionString("tls-verify", "no")
-        player?.setOptionString("blend-subtitles", "yes")
-        player?.setOptionString("cache", "yes")
-        player?.setOptionString("demuxer-max-bytes", "50MiB")
-        player?.setOptionString("demuxer-max-back-bytes", "32MiB")
-        player?.setOptionString("force-window", "no")
-        player?.setOptionString("keep-open", "always")
-        player?.setOptionString("ytdl", "no")
-        player?.setOptionString("save-position-on-quit", "no")
-        player?.setOptionString("sub-font-provider", "none")
-        player?.setOptionString(
-            "hwdec", when (settings["hwdec", "copy"]) {
-                "yes" -> "mediacodec"
-                "copy" -> "mediacodec-copy"
-                else -> "no"
-            }
-        )
-        player?.setOptionString("hwdec-codecs", "h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1")
-        player?.setOptionString("deband", if (pref.deband) "yes" else "no")
-        player?.setOptionString("deband-iterations", pref.debandIterations)
-        player?.setOptionString("dither-depth", if (pref.dither10bit) "10" else "8")
-        player?.setOptionString("slang", pref.getSlangArg(preferences))
-        player?.setOptionString("alang", pref.getAlangArg(preferences))
     }
 
-    private fun surfaceHolderCallback(): SurfaceHolder.Callback {
-        return object : SurfaceHolder.Callback {
-            override fun surfaceCreated(holder: SurfaceHolder) {
-                player?.attachSurface(holder.surface)
-                player?.setOptionString("force-window", "yes")
-                player?.setOptionString("vo", MpvPreferences.getOrDefault().videoOutputDriver)
-            }
-
-            override fun surfaceChanged(
-                holder: SurfaceHolder,
-                format: Int,
-                width: Int,
-                height: Int,
-            ) {
-                player?.setPropertyString("android-surface-size", "${width}x$height")
-            }
-
-            override fun surfaceDestroyed(holder: SurfaceHolder) {
-                player?.setOptionString("vo", "null")
-                player?.setOptionString("force-window", "no")
-                player?.detachSurface()
-            }
-        }
+    private fun loadFileInternal(mpv: MpvPlayer, pathOrUrl: String, startAt: Long) {
+        mpv.command("set", "start", "$startAt")
+        mpv.command("loadfile", pathOrUrl, "replace")
     }
 
     private fun updateStatus(status: PlaybackStatus) {
@@ -351,6 +401,13 @@ class MpvAndroidBackend(
     private fun canChangeTrack(): Boolean {
         return playerInitialized && playbackStatus in arrayOf(PlaybackStatus.Playing, PlaybackStatus.Paused)
     }
-}
 
-private data class Property(val name: String, val format: Int)
+    companion object {
+        const val MPV_VO_MODE_KEY = "mpv-vo-mode"
+        const val MPV_VO_MODE_GL = "gl"
+        const val MPV_VO_MODE_MEDIACODEC = "mediacodec"
+        const val MPV_VO_MODE_DEFAULT = MPV_VO_MODE_GL
+
+        private const val HOOK_TIMEOUT_MS = 3_000L
+    }
+}

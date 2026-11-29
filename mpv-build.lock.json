@@ -1,0 +1,15 @@
+{
+  "artifacts": {
+    "android": {
+      "aar": {
+        "asset": "mpv-android-bda4362d1dec.aar",
+        "checksum": "933210a2a1c4284b0292aeb63e259a9793792a5cb04dc14437269572508ee4de",
+        "key": "bda4362d1dec"
+      },
+      "assetBase": "https://github.com/edde746/mpv-build/releases/download/binaries-dee52e52cfd7"
+    }
+  },
+  "commit": "c04f2b1784739336523096fc71f24fbe84cf639b",
+  "formatVersion": 1,
+  "repo": "edde746/mpv-build"
+}

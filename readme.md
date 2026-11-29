@@ -14,9 +14,9 @@ iOS should technically be working already (besides the player), but I haven't fo
 	- All images are cached locally[^1]<br>
 	- Watch progress and favourites are always local-first and synced to the server when a connection is possible
 
-#### Android specific
+#### Player
 - Custom video player based on [libmpv](https://mpv.io) (see screenshots)
-	<br>Leveraging [these](https://github.com/jarnedemeulemeester/libmpv-android) bindings by the findroid author
+	<br>Leveraging upstream [mpv-build](https://github.com/edde746/mpv-build) binaries on Android and iOS
 
 
 ## Screenshots / Videos
@@ -76,7 +76,7 @@ To build the application bundle:
 
 #### iOS
 To run the application on iPhone device/simulator:
- - Open `iosApp/iosApp.xcworkspace` in Xcode and run standard configuration
+ - Open `iosApp/iosApp.xcodeproj` in Xcode and run standard configuration
  - Or use [Kotlin Multiplatform Mobile plugin](https://plugins.jetbrains.com/plugin/14936-kotlin-multiplatform-mobile) for Android Studio
 
 To build a sideloadable IPA for self-signing with tools like Sideloadly or AltStore:

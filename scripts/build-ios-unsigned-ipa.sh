@@ -23,16 +23,6 @@ if ! command -v xcodebuild >/dev/null 2>&1; then
   exit 1
 fi
 
-if ! command -v pod >/dev/null 2>&1; then
-  echo "error: CocoaPods is required. Install it with 'sudo gem install cocoapods'." >&2
-  exit 1
-fi
-
-if [[ ! -f "$IOS_DIR/Pods/Manifest.lock" ]] || ! cmp -s "$IOS_DIR/Podfile.lock" "$IOS_DIR/Pods/Manifest.lock"; then
-  echo "Installing CocoaPods dependencies..."
-  (cd "$IOS_DIR" && pod install)
-fi
-
 echo "Building unsigned iOS app..."
 rm -rf "$DERIVED_DATA_DIR"
 mkdir -p "$OUT_DIR"
@@ -40,7 +30,7 @@ mkdir -p "$OUT_DIR"
 (
   cd "$IOS_DIR"
   xcodebuild \
-    -workspace iosApp.xcworkspace \
+    -project iosApp.xcodeproj \
     -scheme iosApp \
     -configuration Release \
     -destination generic/platform=iOS \

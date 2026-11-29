@@ -31,6 +31,11 @@ private val backendDescription = """
         Auto currently uses mpv. Media3 is experimental.
     """.trimIndent()
 
+private val mpvVoModeDescription = """
+        gl renders video and subtitles on a single GL/Vulkan surface using the driver below.
+        mediacodec outputs hardware-decoded video directly to a dedicated plane with a separate subtitle surface, falling back to GL automatically when needed.
+    """.trimIndent()
+
 @Composable
 fun MpvSettings() {
     var preferences by remember { mutableStateOf(MpvPreferences.getOrDefault()) }
@@ -89,6 +94,13 @@ fun MpvSettings() {
                 Toggles.ContainerRadioSelect(
                     "Hardware Decoding", hwDecoding, value = settings["hwdec", "copy"], choices = listOf("no", "yes", "copy"),
                 ) { settings["hwdec"] = it }
+
+                Toggles.ContainerRadioSelect(
+                    "MPV Output Mode",
+                    mpvVoModeDescription,
+                    value = settings["mpv-vo-mode", "gl"],
+                    choices = listOf("gl", "mediacodec"),
+                ) { settings["mpv-vo-mode"] = it }
 
                 Toggles.ContainerRadioSelect(
                     "GPU-API", MpvDesc.gpuAPI, value = preferences.gpuAPI, choices = gpuApiChoices,

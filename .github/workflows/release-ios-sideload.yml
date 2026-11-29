@@ -41,12 +41,6 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
 
-      - name: "Ensure CocoaPods is available"
-        run: |
-          if ! command -v pod >/dev/null 2>&1; then
-            sudo gem install cocoapods -N
-          fi
-
       - name: "Build unsigned iOS IPA"
         env:
           JAVA_HOME: ${{ steps.java.outputs.path }}
