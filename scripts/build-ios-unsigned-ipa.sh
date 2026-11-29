@@ -55,6 +55,9 @@ cp -R "$APP_PATH" "$STAGING_DIR/Payload/"
 IPA_PATH="$OUT_DIR/$IPA_NAME"
 rm -f "$IPA_PATH" "$OUT_DIR/checksums.sha384"
 ditto -c -k --sequesterRsrc --keepParent "$STAGING_DIR/Payload" "$IPA_PATH"
-shasum -a 384 "$IPA_PATH" | tee "$OUT_DIR/checksums.sha384" >/dev/null
+(
+  cd "$OUT_DIR"
+  shasum -a 384 "$IPA_NAME" > checksums.sha384
+)
 
 echo "Created $IPA_PATH"

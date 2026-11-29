@@ -170,7 +170,8 @@ final class MpvKitBridgeImpl: MpvKitPlayerBridge, @unchecked Sendable {
     private let eventQueue = DispatchQueue(label: "moe.styx.styx2m.mpvkit.events", qos: .userInitiated)
 
     deinit {
-        destroy()
+        // The Kotlin object may already be finalized when Swift releases this bridge.
+        destroyNativeResources()
     }
 
     override func create(
@@ -234,6 +235,7 @@ final class MpvKitBridgeImpl: MpvKitPlayerBridge, @unchecked Sendable {
         setOption(ctx, "demuxer-max-bytes", "50MiB")
         setOption(ctx, "demuxer-max-back-bytes", "32MiB")
         setOption(ctx, "keep-open", "always")
+        setOption(ctx, "keep-open-pause", "no")
         setOption(ctx, "idle", "yes")
         setOption(ctx, "input-default-bindings", "no")
         setOption(ctx, "input-vo-keyboard", "no")
@@ -284,6 +286,7 @@ final class MpvKitBridgeImpl: MpvKitPlayerBridge, @unchecked Sendable {
         observe(ctx, "pause", MPV_FORMAT_FLAG)
         observe(ctx, "paused-for-cache", MPV_FORMAT_FLAG)
         observe(ctx, "seeking", MPV_FORMAT_FLAG)
+        observe(ctx, "eof-reached", MPV_FORMAT_FLAG)
         observe(ctx, "metadata/by-key/title", MPV_FORMAT_STRING)
         observe(ctx, "track-list", MPV_FORMAT_STRING)
         observe(ctx, "chapter-list", MPV_FORMAT_STRING)
@@ -294,11 +297,17 @@ final class MpvKitBridgeImpl: MpvKitPlayerBridge, @unchecked Sendable {
     }
 
     override func destroy() {
-        NotificationCenter.default.removeObserver(self)
         onPropertyChange = nil
         onEvent = nil
+        destroyNativeResources()
+    }
 
+    private func destroyNativeResources() {
         lifecycleLock.lock()
+        guard !isTerminal else {
+            lifecycleLock.unlock()
+            return
+        }
         isTerminal = true
         let handle = mpv
         let callbackContext = wakeupCallbackContext
@@ -306,6 +315,7 @@ final class MpvKitBridgeImpl: MpvKitPlayerBridge, @unchecked Sendable {
         wakeupCallbackContext = nil
         lifecycleLock.unlock()
 
+        NotificationCenter.default.removeObserver(self)
         if let callbackContext {
             Unmanaged<MpvWakeupCallbackContext>.fromOpaque(callbackContext)
                 .takeUnretainedValue()

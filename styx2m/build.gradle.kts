@@ -71,7 +71,7 @@ kotlin {
             implementation(compose.materialIconsExtended)
             implementation(compose.components.resources)
             implementation(libs.moko.permissions)
-            implementation("moe.styx:styx-common-compose:0.6.0")
+            implementation(libs.styx.common.compose)
         }
 
         androidMain.dependencies {
@@ -87,7 +87,8 @@ kotlin {
         }
 
         iosMain.dependencies {
-//            implementation("moe.styx:styx-common-compose:0.0.5-SNAPSHOT")
+            // Match styx-common's JSON version for KStore's Kotlin/Native I/O adapter.
+            implementation(libs.kotlinx.serialization.json.io)
         }
     }
 }

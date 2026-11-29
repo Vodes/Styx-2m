@@ -8,21 +8,25 @@ compose-uitooling = "1.12.1"
 buildConfig = "6.0.10"
 dotenv = "1.1.3"
 kotlinx-coroutines = "1.11.0"
+kotlinx-serialization-json-io = "1.13.0"
 moko-permissions = "0.20.1"
 media3 = "1.9.0"
 jellyfin-media3-ffmpeg = "1.9.0+1"
 libass-android = "0.4.0"
+styxCommonCompose = "0.6.2"
 
 [libraries]
 androidx-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "androidx-appcompat" }
 androidx-activityCompose = { module = "androidx.activity:activity-compose", version.ref = "androidx-activityCompose" }
 compose-uitooling = { module = "androidx.compose.ui:ui-tooling", version.ref = "compose-uitooling" }
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "kotlinx-coroutines" }
+kotlinx-serialization-json-io = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json-io", version.ref = "kotlinx-serialization-json-io" }
 moko-permissions = { module = "dev.icerock.moko:permissions-compose", version.ref = "moko-permissions" }
 androidx-media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = "media3" }
 androidx-media3-ui = { module = "androidx.media3:media3-ui", version.ref = "media3" }
 jellyfin-media3-ffmpeg-decoder = { module = "org.jellyfin.media3:media3-ffmpeg-decoder", version.ref = "jellyfin-media3-ffmpeg" }
 android-libass-media = { module = "io.github.peerless2012:ass-media", version.ref = "libass-android" }
+styx-common-compose = { module = "moe.styx:styx-common-compose", version.ref = "styxCommonCompose" }
 
 [plugins]
 dotenv = { id = "io.github.klahap.dotenv", version.ref = "dotenv" }

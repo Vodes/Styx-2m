@@ -38,6 +38,9 @@ class MpvKitIosBackend(
     private var libWasLoaded = false
     private var playerInitialized = false
     private var isPaused = false
+    private var isBuffering = false
+    private var isSeeking = false
+    private var isAtEnd = false
     private var playbackStatus: PlaybackStatus = PlaybackStatus.Idle
     private var pendingLoad: Pair<PlaybackSource, Long>? = null
 
@@ -84,6 +87,10 @@ class MpvKitIosBackend(
         }
         libWasLoaded = false
         playerInitialized = false
+        isPaused = false
+        isBuffering = false
+        isSeeking = false
+        isAtEnd = false
         playbackStatus = PlaybackStatus.Idle
         pendingLoad = null
     }
@@ -117,29 +124,20 @@ class MpvKitIosBackend(
                 "demuxer-cache-time" -> (value as? Double)?.let { sink.onCacheEnd(it.toLong()) }
                 "percent-pos" -> (value as? Double)?.let { sink.onPlaybackPercent(it.toFloat()) }
                 "pause" -> {
-                    val paused = value as? Boolean ?: return@letProperty
-                    isPaused = paused
-                    if (isNotBuffering()) updateStatus(if (paused) PlaybackStatus.Paused else PlaybackStatus.Playing)
+                    isPaused = value as? Boolean ?: return@letProperty
+                    updateStatus()
                 }
                 "paused-for-cache" -> {
-                    val buffering = value as? Boolean ?: return@letProperty
-                    if (playerInitialized) {
-                        updateStatus(
-                            if (buffering) PlaybackStatus.Buffering
-                            else if (isPaused) PlaybackStatus.Paused
-                            else PlaybackStatus.Playing
-                        )
-                    }
+                    isBuffering = value as? Boolean ?: return@letProperty
+                    updateStatus()
                 }
                 "seeking" -> {
-                    val seeking = value as? Boolean ?: return@letProperty
-                    if (isNotBuffering()) {
-                        updateStatus(
-                            if (seeking) PlaybackStatus.Seeking
-                            else if (isPaused) PlaybackStatus.Paused
-                            else PlaybackStatus.Playing
-                        )
-                    }
+                    isSeeking = value as? Boolean ?: return@letProperty
+                    updateStatus()
+                }
+                "eof-reached" -> {
+                    isAtEnd = value as? Boolean ?: return@letProperty
+                    updateStatus()
                 }
                 "metadata/by-key/title" -> (value as? String)?.trim()?.takeIf(String::isNotBlank)?.let(sink::onMediaTitle)
                 "track-list" -> {
@@ -166,15 +164,20 @@ class MpvKitIosBackend(
             when (eventName) {
                 "file-loaded" -> {
                     playerInitialized = true
-                    updateStatus(if (isPaused) PlaybackStatus.Paused else PlaybackStatus.Playing)
+                    isAtEnd = false
+                    updateStatus()
                 }
                 "playback-restart" -> {
                     if (!playerInitialized) {
                         playerInitialized = true
                         bridge.setPaused(false)
+                        updateStatus()
                     }
                 }
-                "end-file" -> updateStatus(PlaybackStatus.EOF)
+                "end-file" -> {
+                    isAtEnd = true
+                    updateStatus()
+                }
                 "error" -> sink.onError("MPV", "MPV playback error.")
                 else -> Log.d("MPVKit") { "Event - $eventName" }
             }
@@ -192,12 +195,19 @@ class MpvKitIosBackend(
         }
     }
 
-    private fun updateStatus(status: PlaybackStatus) {
+    private fun updateStatus() {
+        if (!playerInitialized) return
+        val status = when {
+            isAtEnd -> PlaybackStatus.EOF
+            isBuffering -> PlaybackStatus.Buffering
+            isSeeking -> PlaybackStatus.Seeking
+            isPaused -> PlaybackStatus.Paused
+            else -> PlaybackStatus.Playing
+        }
+        if (status == playbackStatus) return
         playbackStatus = status
         sink.onPlaybackStatus(status)
     }
-
-    private fun isNotBuffering(): Boolean = playbackStatus !is PlaybackStatus.Buffering
 
     private fun canChangeTrack(): Boolean {
         return playerInitialized && playbackStatus in arrayOf(PlaybackStatus.Playing, PlaybackStatus.Paused)

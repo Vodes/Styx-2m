@@ -62,3 +62,4 @@ local.properties
 .env
 !.env.example
 AGENTS.md
+/iosApp/iosApp.xcworkspace/xcuserdata
