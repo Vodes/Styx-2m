@@ -1,3 +1,4 @@
+import io.github.klahap.dotenv.DotEnvBuilder
 import java.util.Properties
 
 plugins {
@@ -6,6 +7,7 @@ plugins {
     alias(libs.plugins.compose.compiler)
     alias(libs.plugins.android.application)
     alias(libs.plugins.buildConfig)
+    alias(libs.plugins.dotenv)
     alias(libs.plugins.kotlinx.serialization)
 }
 
@@ -33,10 +35,15 @@ val localProperties by lazy {
     }
 }
 
+val dotEnv by lazy {
+    DotEnvBuilder.dotEnv { addFileIfExists(rootProject.file(".env")) }
+}
+
 fun localConfig(name: String): String? =
     System.getenv(name)?.takeIf { it.isNotBlank() }
         ?: providers.gradleProperty(name).orNull?.takeIf { it.isNotBlank() }
         ?: localProperties.getProperty(name)?.takeIf { it.isNotBlank() }
+        ?: dotEnv[name]?.takeIf { it.isNotBlank() }
 
 fun requiredLocalConfig(name: String) =
     providers.provider {
@@ -45,8 +52,12 @@ fun requiredLocalConfig(name: String) =
     }
 
 kotlin {
-    jvmToolchain(17)
-    androidTarget()
+    jvmToolchain(21)
+    androidTarget {
+        compilerOptions {
+            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        }
+    }
     listOf(
         iosArm64(),
         iosSimulatorArm64()
@@ -70,9 +81,7 @@ kotlin {
             implementation(compose.materialIconsExtended)
             implementation(compose.components.resources)
             implementation(libs.moko.permissions)
-            implementation("moe.styx:styx-common-compose:0.5.5") {
-                exclude(group = "com.github.luben")
-            }
+            implementation("moe.styx:styx-common-compose:0.6.0")
         }
 
         androidMain.dependencies {
@@ -85,8 +94,6 @@ kotlin {
             implementation(libs.androidx.media3.ui)
             implementation(libs.jellyfin.media3.ffmpeg.decoder)
             implementation(libs.android.libass.media)
-            //noinspection UseTomlInstead
-            implementation("com.github.luben:zstd-jni:1.5.6-9@aar")
         }
 
         iosMain.dependencies {
@@ -97,7 +104,7 @@ kotlin {
 
 android {
     namespace = "moe.styx.styx2m"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         minSdk = 28
@@ -121,9 +128,6 @@ android {
     }
 
     splits {
-        density {
-            isEnable = false
-        }
         abi {
             isEnable = true
             reset()

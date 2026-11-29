@@ -56,9 +56,15 @@ You will have to build every part of the [ecosystem](https://github.com/Vodes?ta
 
 
 ## How to build
+
+Run Gradle with JDK 21.
+
+Build configuration is read from environment variables, Gradle properties, `local.properties`,
+`iosApp/Config/Local.xcconfig`, and an optional root `.env`, in that order.
+The `.env` file uses the same format as Styx-2.
+
 ### Before running (if on MacOS)
  - check your system with [KDoctor](https://github.com/Kotlin/kdoctor)
- - install JDK 17 on your machine
  - add `local.properties` file to the project root and set a path to Android SDK there
 
 #### Android
@@ -66,7 +72,7 @@ To run the application on android device/emulator:
  - open project in Android Studio and run imported android run configuration
 
 To build the application bundle:
- - run `./gradlew :composeApp:assembleDebug`
+ - run `./gradlew :styx2m:assembleDebug`
  - find `.apk` file in `styx2m/build/outputs/apk/debug/styx2m-debug.apk`
 
 #### iOS

@@ -57,3 +57,8 @@ local.properties
 /iosApp/iosApp.xcodeproj/xcuserdata
 /iosApp/iosApp.xcodeproj/project.xcworkspace
 /iosApp/Pods
+
+### Other stuff ###
+.env
+!.env.example
+AGENTS.md

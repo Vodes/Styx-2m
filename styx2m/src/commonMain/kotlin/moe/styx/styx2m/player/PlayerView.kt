@@ -11,14 +11,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
-import com.multiplatform.lifecycle.LifecycleEvent
-import com.multiplatform.lifecycle.LifecycleListener
-import com.multiplatform.lifecycle.LifecycleTracker
+import androidx.lifecycle.Lifecycle
 import com.russhwolf.settings.get
 import io.github.hristogochev.vortex.screen.ScreenTransition
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import moe.styx.common.compose.extensions.joinAndSyncProgress
+import moe.styx.common.compose.lifecycle.ObserveLifecycleEvents
 import moe.styx.common.compose.navigation.Screen
 import moe.styx.common.compose.navigation.ScreenKey
 import moe.styx.common.compose.navigation.rememberNavigatorScreenModel
@@ -45,13 +44,6 @@ class PlayerView(val entryID: String, private val startAt: Long = 0L,
     @Transient
     var mediaPlayer: MediaPlayer = MediaPlayer(entryID, startAt)
 
-    @Transient
-    val listener = object : LifecycleListener {
-        override fun onEvent(event: LifecycleEvent) {
-            if (event in arrayOf(LifecycleEvent.OnPauseEvent, LifecycleEvent.OnStopEvent))
-                mediaPlayer.setPlaying(false)
-        }
-    }
 
     @Composable
     override fun Content() {
@@ -63,9 +55,13 @@ class PlayerView(val entryID: String, private val startAt: Long = 0L,
 
         KeepScreenOn()
 
+        ObserveLifecycleEvents { event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP)
+                mediaPlayer.setPlaying(false)
+        }
+
         LaunchedEffect(Unit) {
             mediaPlayer.mainVm = sm
-            LifecycleTracker.addListener(listener)
         }
 
         val currentEntryState by mediaPlayer.currentEntry.collectAsState()
@@ -98,7 +94,6 @@ class PlayerView(val entryID: String, private val startAt: Long = 0L,
 
         DisposableEffect(Unit) {
             onDispose {
-                LifecycleTracker.removeListener(listener)
                 mediaPlayer.releasePlayer()
                 Heartbeats.mediaActivity = null
                 updateWatchedForID(currentEntryState, playerState.progress, mediaPlayer.playbackPercent)

@@ -10,8 +10,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.WindowCompat
-import com.multiplatform.lifecycle.LifecycleTracker
-import com.multiplatform.lifecyle.AndroidLifecycleEventObserver
 import com.russhwolf.settings.set
 import moe.styx.common.compose.AppConfig
 import moe.styx.common.compose.AppContextImpl
@@ -35,15 +33,12 @@ class AndroidApp : Application() {
 }
 
 class AppActivity : ComponentActivity() {
-    private val observer = AndroidLifecycleEventObserver(LifecycleTracker)
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.attributes.layoutInDisplayCutoutMode =
             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         enableEdgeToEdge()
-        lifecycle.addObserver(observer)
         val isTv = packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
         getHttpClient("${BuildConfig.APP_NAME} (Android${if (isTv) "-TV" else ""}) - ${BuildConfig.APP_VERSION}", enableZstd = !isTv)
         settings["is-tv"] = isTv
@@ -54,10 +49,6 @@ class AppActivity : ComponentActivity() {
         }
     }
 
-    override fun onDestroy() {
-        super.onDestroy()
-        lifecycle.removeObserver(observer)
-    }
 }
 
 fun fetchDeviceAppConfig(context: Context?): AppConfig {

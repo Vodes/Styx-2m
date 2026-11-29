@@ -61,7 +61,8 @@ internal fun Tab.barWithListComp(
 ) {
     val sizes = LocalLayoutSize.current
     val isTv = LocalIsTv.current
-    val flow by mediaSearch.stateEmitter.debounce(150L).collectAsState(initialState)
+    val searchFlow = remember(mediaSearch.stateEmitter) { mediaSearch.stateEmitter.debounce(150L) }
+    val flow by searchFlow.collectAsState(initialState)
     val processedMedia = remember(flow, filtered, favourites) { flow.filterMedia(filtered, favourites) }
     Column(Modifier.fillMaxSize()) {
         if (isTv) {

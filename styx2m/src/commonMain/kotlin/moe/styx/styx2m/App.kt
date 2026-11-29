@@ -11,13 +11,12 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.dokar.sonner.Toaster
 import com.dokar.sonner.rememberToasterState
-import com.multiplatform.lifecycle.LifecycleEvent
-import com.multiplatform.lifecycle.LifecycleListener
-import com.multiplatform.lifecycle.LifecycleTracker
+import androidx.lifecycle.Lifecycle
 import com.russhwolf.settings.get
 import com.russhwolf.settings.set
 import io.kamel.image.config.LocalKamelConfig
 import moe.styx.common.compose.extensions.kamelConfig
+import moe.styx.common.compose.lifecycle.ObserveLifecycleEvents
 import moe.styx.common.compose.navigation.Navigator
 import moe.styx.common.compose.navigation.StyxCurrentScreenPredictiveBack
 import moe.styx.common.compose.settings
@@ -85,19 +84,16 @@ internal fun App() = AppTheme {
 
 @Composable
 fun InitLifeCycleListener() {
+    ObserveLifecycleEvents { event ->
+        Log.d { "Lifecycle Event: $event" }
+        Heartbeats.onLifecycleEvent(event)
+        RequestQueue.onLifecycleEvent(event)
+        DownloadQueue.onLifecycleEvent(event)
+    }
     DisposableEffect(Unit) {
-        val listener = object : LifecycleListener {
-            override fun onEvent(event: LifecycleEvent) {
-                Log.d { "Lifecycle Event: $event" }
-                Heartbeats.onLifecycleEvent(event)
-                RequestQueue.onLifecycleEvent(event)
-                DownloadQueue.onLifecycleEvent(event)
-            }
-        }
-        LifecycleTracker.addListener(listener)
-        LifecycleTracker.notifyListeners(LifecycleEvent.OnResumeEvent)
         onDispose {
-            LifecycleTracker.removeListener(listener)
+            Heartbeats.onLifecycleEvent(Lifecycle.Event.ON_STOP)
+            RequestQueue.onLifecycleEvent(Lifecycle.Event.ON_STOP)
         }
     }
 }

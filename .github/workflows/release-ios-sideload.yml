@@ -19,21 +19,21 @@ jobs:
 
     steps:
       - name: "Checkout"
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
-      - name: "Setup JDK"
+      - name: "Setup JDK 21"
         id: java
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
           cache: "gradle"
 
       - name: "Setup Android"
-        uses: android-actions/setup-android@v4.0.1
+        uses: android-actions/setup-android@v4.0.4
 
       - name: "Setup uv"
-        uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57 # v8.0.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
       - name: "Select Xcode 26"
         run: |
@@ -54,12 +54,13 @@ jobs:
             -Dorg.gradle.workers.max=1
             -Dorg.gradle.project.kotlin.native.jvmArgs=-Xmx5120m
             -Dorg.gradle.project.kotlin.native.parallelThreads=1
+          BUILD_VERSION: ${{ inputs.version }}
           OUTPUT_DIR: ${{ github.workspace }}/build/ios-sideload/${{ inputs.version }}
           DERIVED_DATA_DIR: ${{ github.workspace }}/build/ios-derived-data/${{ inputs.version }}
         run: |
           chmod u+x ./gradlew
           chmod u+x ./scripts/build-ios-unsigned-ipa.sh
-          ./scripts/build-ios-unsigned-ipa.sh "${{ inputs.version }}"
+          ./scripts/build-ios-unsigned-ipa.sh "${BUILD_VERSION}"
 
       - name: "Upload checksum file"
         uses: actions/upload-artifact@v7
@@ -69,9 +70,10 @@ jobs:
 
       - name: "Upload IPA to copyparty"
         env:
-          COPYPARTY_PASS: ${{ secrets.COPYPARTY_PASS }}
+          U2C_PW: ${{ secrets.COPYPARTY_PASS }}
           COPYPARTY_STYX_ROOT: ${{ secrets.COPYPARTY_STYX_ROOT }}
+          BUILD_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
 
-          uv run -p 3.12 "${U2C_SCRIPT}" -a "${COPYPARTY_PASS}" "${COPYPARTY_STYX_ROOT}/builds-android/${{ inputs.version }}/ios" "./build/ios-sideload/${{ inputs.version }}/"
+          uv run -p 3.12 "${U2C_SCRIPT}" "${COPYPARTY_STYX_ROOT}/builds-android/${BUILD_VERSION}/ios" "./build/ios-sideload/${BUILD_VERSION}/"

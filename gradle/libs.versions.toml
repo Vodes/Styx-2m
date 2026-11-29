@@ -1,12 +1,13 @@
 [versions]
-kotlin = "2.3.20"
-compose = "1.11.1"
-agp = "8.13.2"
+kotlin = "2.4.21"
+compose = "1.12.2"
+agp = "9.5.2"
 androidx-appcompat = "1.7.1"
 androidx-activityCompose = "1.13.0"
-compose-uitooling = "1.10.6"
+compose-uitooling = "1.12.1"
 buildConfig = "6.0.10"
-kotlinx-coroutines = "1.10.2"
+dotenv = "1.1.3"
+kotlinx-coroutines = "1.11.0"
 moko-permissions = "0.20.1"
 libmpv = "1.0.0"
 media3 = "1.9.0"
@@ -26,6 +27,7 @@ jellyfin-media3-ffmpeg-decoder = { module = "org.jellyfin.media3:media3-ffmpeg-d
 android-libass-media = { module = "io.github.peerless2012:ass-media", version.ref = "libass-android" }
 
 [plugins]
+dotenv = { id = "io.github.klahap.dotenv", version.ref = "dotenv" }
 multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
 compose = { id = "org.jetbrains.compose", version.ref = "compose" }
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
