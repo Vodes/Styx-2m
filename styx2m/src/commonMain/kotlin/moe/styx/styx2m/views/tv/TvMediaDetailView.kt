@@ -70,8 +70,8 @@ class TvMediaDetailView(private val mediaID: String) : Screen {
                         mediaStorage.entries.indexOfFirst { it.GUID.equals(targetId, true) }.takeIf { it != null && it >= 0 }
                     } ?: 0
                 }
-                val episodeListResetKey = remember(mediaStorage.entries, restoreEntryId) {
-                    "${mediaStorage.entries.firstOrNull()?.GUID.orEmpty()}-${mediaStorage.entries.size}-${restoreEntryId.orEmpty()}"
+                val episodeListResetKey = remember(mediaStorage.entries) {
+                    "${mediaStorage.entries.firstOrNull()?.GUID.orEmpty()}-${mediaStorage.entries.size}"
                 }
 
                 Surface(
@@ -82,8 +82,26 @@ class TvMediaDetailView(private val mediaID: String) : Screen {
                 ) {
                     key(episodeListResetKey) {
                         val listState = rememberLazyListState(
-                            initialFirstVisibleItemIndex = if (restoreEntryId != null) initialEpisodeIndex + 1 else 0
+                            initialFirstVisibleItemIndex = if (restoreEntryId != null) {
+                                initialEpisodeIndex + 1
+                            } else {
+                                episodeListPosModel.scrollIndex
+                            },
+                            initialFirstVisibleItemScrollOffset = if (restoreEntryId != null) {
+                                0
+                            } else {
+                                episodeListPosModel.scrollOffset
+                            }
                         )
+                        LaunchedEffect(listState) {
+                            snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+                                .collect { (index, offset) ->
+                                    if (!episodeListPosModel.restoreFocus) {
+                                        episodeListPosModel.scrollIndex = index
+                                        episodeListPosModel.scrollOffset = offset
+                                    }
+                                }
+                        }
                         EpisodeList(
                             storage,
                             mediaStorage,
@@ -94,8 +112,6 @@ class TvMediaDetailView(private val mediaID: String) : Screen {
                             focusedEntryId = restoreEntryId,
                             onEntryFocused = { entry, index ->
                                 episodeListPosModel.focusedKey = entry.GUID
-                                episodeListPosModel.scrollIndex = index
-                                episodeListPosModel.scrollOffset = 0
                                 if (restoreEntryId != null && entry.GUID.equals(restoreEntryId, true)) {
                                     episodeListPosModel.restoreFocus = false
                                 }

@@ -13,7 +13,11 @@ data class PlayerBackendCapabilities(
     val supportsAudioTrackSelection: Boolean = true,
     val supportsSubtitleTrackSelection: Boolean = true,
     val supportsLocalFiles: Boolean = true,
-    val supportsHttpStreams: Boolean = true
+    val supportsHttpStreams: Boolean = true,
+    val supportsPlaybackSpeed: Boolean = false,
+    val supportsAspectMode: Boolean = false,
+    val supportsSubtitleDelay: Boolean = false,
+    val supportsDiagnostics: Boolean = false
 )
 
 interface PlayerBackend {
@@ -25,6 +29,10 @@ interface PlayerBackend {
     fun seek(position: Long)
     fun setAudioTrack(id: Int)
     fun setSubtitleTrack(id: Int)
+    fun setPlaybackSpeed(speed: Float) = Unit
+    fun setAspectMode(mode: VideoAspectMode) = Unit
+    fun setSubtitleDelayMs(delayMs: Long) = Unit
+    fun setDiagnosticsEnabled(enabled: Boolean) = Unit
     fun showMessage(message: String, durationMillis: Int = 5000)
     fun release()
 }
@@ -38,5 +46,6 @@ interface PlayerBackendSink {
     fun onPlaybackPercent(percent: Float)
     fun onTracks(tracks: List<PlayerTrack>)
     fun onChapters(chapters: List<Chapter>)
+    fun onDiagnostics(diagnostics: PlayerDiagnostics) = Unit
     fun onError(source: String, message: String, throwable: Throwable? = null)
 }

@@ -1,6 +1,8 @@
 package moe.styx.styx2m.player.mpv
 
 import android.content.Context
+import android.os.Debug
+import android.view.Surface
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -17,21 +19,40 @@ import com.edde746.mpv.PropertyChange
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import moe.styx.common.data.MediaPreferences
 import moe.styx.common.json
 import moe.styx.common.util.Log
 import moe.styx.styx2m.misc.Track
 import moe.styx.styx2m.misc.toPlayerTrack
+import moe.styx.styx2m.player.AppDiagnostics
+import moe.styx.styx2m.player.AudioDiagnostics
+import moe.styx.styx2m.player.BufferDiagnostics
+import moe.styx.styx2m.player.ColorDiagnostics
+import moe.styx.styx2m.player.DisplayRefreshRateController
+import moe.styx.styx2m.player.HdrDiagnostics
+import moe.styx.styx2m.player.PerformanceDiagnostics
 import moe.styx.styx2m.player.PlaybackSource
 import moe.styx.styx2m.player.PlaybackStatus
 import moe.styx.styx2m.player.PlayerBackendCapabilities
 import moe.styx.styx2m.player.PlayerBackendId
 import moe.styx.styx2m.player.PlayerBackendSink
 import moe.styx.styx2m.player.PlayerBackendWithSurface
+import moe.styx.styx2m.player.PlayerDiagnostics
+import moe.styx.styx2m.player.VideoAspectMode
+import moe.styx.styx2m.player.VideoDiagnostics
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.roundToInt
 
 class MpvAndroidBackend(
     private val sink: PlayerBackendSink
@@ -43,7 +64,11 @@ class MpvAndroidBackend(
         supportsAudioTrackSelection = true,
         supportsSubtitleTrackSelection = true,
         supportsLocalFiles = true,
-        supportsHttpStreams = true
+        supportsHttpStreams = true,
+        supportsPlaybackSpeed = true,
+        supportsAspectMode = true,
+        supportsSubtitleDelay = true,
+        supportsDiagnostics = true
     )
 
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -57,13 +82,23 @@ class MpvAndroidBackend(
     @Volatile private var playbackStatus: PlaybackStatus = PlaybackStatus.Idle
     @Volatile private var pendingLoad: Pair<PlaybackSource, Long>? = null
     @Volatile private var player: MpvPlayer? = null
+    @Volatile private var refreshRateController: DisplayRefreshRateController? = null
+    @Volatile private var latestVideoSurface: Surface? = null
+    @Volatile private var sourceLabel: String = "Stream"
+    @Volatile private var diagnosticsEnabled = false
+    @Volatile private var dualSurfaceActive = false
+    private var diagnosticsJob: Job? = null
 
     private val surfaceController: MpvAndroidSurfaceController = MpvAndroidSurfaceController(
         operationQueue = operationQueue,
         isDisposing = { disposing },
         currentPlayer = { player },
         isPlaneActive = { videoRouter.isPlaneActive },
-        isPlaneRequested = { videoRouter.isPlaneRequested }
+        isPlaneRequested = { videoRouter.isPlaneRequested },
+        onVideoSurfaceChanged = { surface ->
+            latestVideoSurface = surface
+            refreshRateController?.attachSurface(surface)
+        }
     )
 
     private val videoRouter: MpvAndroidVideoRouter = MpvAndroidVideoRouter(
@@ -122,6 +157,7 @@ class MpvAndroidBackend(
 
                 is PropertyChange.Double -> when (change.name) {
                     "percent-pos" -> sink.onPlaybackPercent(change.value.toFloat())
+                    "container-fps" -> refreshRateController?.updateVideoFrameRate(change.value.toFloat())
                     else -> Log.d("MPV") { "Double property changed - ${change.name}: ${change.value}" }
                 }
 
@@ -217,6 +253,11 @@ class MpvAndroidBackend(
     }
 
     override fun load(source: PlaybackSource, startAt: Long) {
+        sourceLabel = when (source) {
+            is PlaybackSource.LocalFile -> "Local"
+            is PlaybackSource.RemoteUrl -> "Stream"
+            is PlaybackSource.Unavailable -> "Unavailable"
+        }
         if (!libWasLoaded) {
             pendingLoad = source to startAt
             return
@@ -261,6 +302,68 @@ class MpvAndroidBackend(
         }
     }
 
+    override fun setPlaybackSpeed(speed: Float) {
+        if (libWasLoaded) {
+            operationQueue.launch("setSpeed") {
+                player?.setProperty("speed", String.format(Locale.US, "%.2f", speed))
+            }
+        }
+    }
+
+    override fun setAspectMode(mode: VideoAspectMode) {
+        if (libWasLoaded) {
+            operationQueue.launch("setAspectMode") {
+                val mpv = player ?: return@launch
+                when (mode) {
+                    VideoAspectMode.FIT -> {
+                        mpv.setProperty("keepaspect", "yes")
+                        mpv.setProperty("panscan", "0.0")
+                    }
+
+                    VideoAspectMode.FILL -> {
+                        mpv.setProperty("keepaspect", "yes")
+                        mpv.setProperty("panscan", "1.0")
+                    }
+
+                    VideoAspectMode.STRETCH -> {
+                        mpv.setProperty("panscan", "0.0")
+                        mpv.setProperty("keepaspect", "no")
+                    }
+                }
+            }
+        }
+    }
+
+    override fun setSubtitleDelayMs(delayMs: Long) {
+        if (libWasLoaded) {
+            val seconds = delayMs / 1000.0
+            operationQueue.launch("setSubDelay") {
+                player?.setProperty("sub-delay", String.format(Locale.US, "%.3f", seconds))
+            }
+        }
+    }
+
+    override fun setDiagnosticsEnabled(enabled: Boolean) {
+        diagnosticsEnabled = enabled
+        diagnosticsJob?.cancel()
+        diagnosticsJob = null
+        if (!enabled || disposing) return
+
+        diagnosticsJob = uiScope.launch {
+            while (isActive && diagnosticsEnabled && !disposing) {
+                if (libWasLoaded && player != null) {
+                    operationQueue.launch("pollDiagnostics") {
+                        val mpv = player ?: return@launch
+                        if (!diagnosticsEnabled || disposing) return@launch
+                        val snapshot = collectMpvDiagnostics(mpv)
+                        sink.onDiagnostics(snapshot)
+                    }
+                }
+                delay(DIAGNOSTICS_POLL_MS)
+            }
+        }
+    }
+
     override fun showMessage(message: String, durationMillis: Int) {
         if (libWasLoaded) {
             operationQueue.launch("showMessage") {
@@ -272,6 +375,13 @@ class MpvAndroidBackend(
     override fun release() {
         if (disposing) return
         disposing = true
+
+        diagnosticsEnabled = false
+        diagnosticsJob?.cancel()
+        diagnosticsJob = null
+        refreshRateController?.release()
+        refreshRateController = null
+        latestVideoSurface = null
 
         val placeholderToClose = surfaceController.detachViews()
         uiScope.cancel()
@@ -323,8 +433,19 @@ class MpvAndroidBackend(
     ) {
         if (!initStarted.compareAndSet(false, true)) return
 
+        dualSurfaceActive = dualSurfaceEnabled
         val appContext = context.applicationContext
         val sessionConfig = MpvSessionConfig.capture(context, preferences, dualSurfaceEnabled)
+
+        val rrController = DisplayRefreshRateController(context) { updatedRefreshRate ->
+            if (dualSurfaceActive && !disposing) {
+                operationQueue.launch("displayFpsOverride") {
+                    player?.setProperty("display-fps-override", updatedRefreshRate.toString())
+                }
+            }
+        }
+        refreshRateController = rrController
+        latestVideoSurface?.let(rrController::attachSurface)
 
         operationQueue.launch("initialize", onError = { error ->
             sink.onError("MPV", "Failed to initialize mpv.", error)
@@ -393,6 +514,7 @@ class MpvAndroidBackend(
 
     private fun updateStatus(status: PlaybackStatus) {
         playbackStatus = status
+        refreshRateController?.updatePlaybackActive(status is PlaybackStatus.Playing)
         sink.onPlaybackStatus(status)
     }
 
@@ -402,12 +524,138 @@ class MpvAndroidBackend(
         return playerInitialized && playbackStatus in arrayOf(PlaybackStatus.Playing, PlaybackStatus.Paused)
     }
 
+    private fun collectMpvDiagnostics(mpv: MpvPlayer): PlayerDiagnostics {
+        fun prop(name: String): String? = runCatching { mpv.getString(name)?.trim()?.takeIf { it.isNotEmpty() } }.getOrNull()
+        fun propDouble(name: String): Double? = prop(name)?.toDoubleOrNull()?.takeIf { it.isFinite() }
+        fun propLong(name: String): Long? = prop(name)?.toLongOrNull() ?: propDouble(name)?.toLong()
+
+        val videoCodec = prop("video-codec")?.uppercase(Locale.US)
+            ?: prop("video-format")?.uppercase(Locale.US)
+        val w = propLong("video-params/w")
+        val h = propLong("video-params/h")
+        val resolution = if (w != null && h != null && w > 0 && h > 0) "${w}x${h}" else null
+        val containerFps = propDouble("container-fps")
+        val videoBitrate = propDouble("video-bitrate")?.let(::formatBitrate)
+        val hwdec = prop("hwdec-current")?.let { if (it == "no") "software" else it }
+        val activeVo = prop("current-vo")
+        val aspect = prop("video-params/aspect-name")
+
+        val audioCodec = prop("audio-codec-name")?.uppercase(Locale.US)
+        val sampleRate = propDouble("audio-params/samplerate")?.let { String.format(Locale.US, "%.1f kHz", it / 1000.0) }
+        val channels = prop("audio-params/hr-channels") ?: prop("audio-params/channels")
+        val audioBitrate = propDouble("audio-bitrate")?.let(::formatBitrate)
+
+        val pixelFmt = prop("video-params/hw-pixelformat") ?: prop("video-params/pixelformat")
+        val matrix = prop("video-params/colormatrix")
+        val primaries = prop("video-params/primaries")
+        val transfer = prop("video-params/gamma")
+
+        val maxLuma = propDouble("video-params/max-luma")?.takeIf { it > 0.0 }
+        val minLuma = propDouble("video-params/min-luma")?.takeIf { it > 0.0 }
+        val maxCll = propDouble("video-params/max-cll")?.takeIf { it > 0.0 }
+        val maxFall = propDouble("video-params/max-fall")?.takeIf { it > 0.0 }
+        val isHdrTransfer = transfer != null && (transfer.contains("pq", ignoreCase = true) || transfer.contains("hlg", ignoreCase = true))
+        val hdrDiagnostics = if (isHdrTransfer || maxCll != null || maxFall != null) {
+            HdrDiagnostics(
+                maxLuma = maxLuma?.let { "${it.roundToInt()} cd/m²" },
+                minLuma = minLuma?.let { String.format(Locale.US, "%.4f cd/m²", it) },
+                maxCll = maxCll?.let { "${it.roundToInt()} cd/m²" },
+                maxFall = maxFall?.let { "${it.roundToInt()} cd/m²" }
+            )
+        } else {
+            null
+        }
+
+        val renderFps = propDouble("estimated-vf-fps")?.let { String.format(Locale.US, "%.2f", it) }
+        val displayFpsVal = refreshRateController?.currentDisplayRefreshRate?.takeIf { it > 0f }?.toDouble()
+            ?: propDouble("display-fps")
+        val displayFps = displayFpsVal?.let {
+            if (kotlin.math.abs(it - it.roundToInt()) < 0.05) "${it.roundToInt()}" else String.format(Locale.US, "%.2f", it)
+        }
+        val avSync = propDouble("avsync")?.let { "${(it * 1000.0).roundToInt()}ms" }
+        val dropped = ((propLong("frame-drop-count") ?: 0L) + (propLong("decoder-frame-drop-count") ?: 0L)).toString()
+
+        val cacheDuration = propDouble("demuxer-cache-duration")?.let { String.format(Locale.US, "%.1fs", it) }
+        var cacheUsedMb: String? = null
+        var cacheSpeed: String? = null
+        prop("demuxer-cache-state")?.let { rawState ->
+            runCatching {
+                val obj = json.parseToJsonElement(rawState) as? JsonObject ?: return@runCatching
+                val fwBytes = obj["fw-bytes"]?.jsonPrimitive?.longOrNull
+                val totalBytes = obj["total-bytes"]?.jsonPrimitive?.longOrNull ?: fwBytes
+                if (totalBytes != null && totalBytes >= 0L) {
+                    cacheUsedMb = String.format(Locale.US, "%.1f MB", totalBytes / (1024.0 * 1024.0))
+                }
+                val speedBytes = obj["raw-input-rate"]?.jsonPrimitive?.doubleOrNull
+                if (speedBytes != null && speedBytes > 0.0) {
+                    cacheSpeed = String.format(Locale.US, "%.1f MB/s", speedBytes / (1024.0 * 1024.0))
+                }
+            }
+        }
+        val cacheLimit = propLong("demuxer-max-bytes")?.let { String.format(Locale.US, "%.1f MB", it / (1024.0 * 1024.0)) }
+
+        val runtime = Runtime.getRuntime()
+        val usedMemMb = ((runtime.totalMemory() - runtime.freeMemory()) + Debug.getNativeHeapAllocatedSize()) / (1024.0 * 1024.0)
+
+        return PlayerDiagnostics(
+            video = VideoDiagnostics(
+                codec = videoCodec,
+                resolution = resolution,
+                fps = containerFps?.let { String.format(Locale.US, "%.2f", it) },
+                bitrate = videoBitrate,
+                decoder = hwdec,
+                vo = activeVo,
+                aspect = aspect
+            ),
+            audio = AudioDiagnostics(
+                codec = audioCodec,
+                sampleRate = sampleRate,
+                channels = channels,
+                bitrate = audioBitrate
+            ),
+            color = ColorDiagnostics(
+                pixelFormat = pixelFmt,
+                matrix = matrix,
+                primaries = primaries,
+                transfer = transfer
+            ),
+            hdr = hdrDiagnostics,
+            performance = PerformanceDiagnostics(
+                renderFps = renderFps,
+                displayFps = displayFps,
+                avSync = avSync,
+                droppedFrames = dropped
+            ),
+            buffer = BufferDiagnostics(
+                duration = cacheDuration,
+                cacheUsed = cacheUsedMb,
+                cacheLimit = cacheLimit,
+                speed = cacheSpeed
+            ),
+            app = AppDiagnostics(
+                player = if (activeVo != null) "MPV ($activeVo)" else "MPV",
+                source = sourceLabel,
+                memory = String.format(Locale.US, "%.1f MB", usedMemMb)
+            )
+        )
+    }
+
+    private fun formatBitrate(bps: Double): String {
+        if (bps <= 0.0) return "0 kbps"
+        return if (bps >= 1_000_000.0) {
+            String.format(Locale.US, "%.1f Mbps", bps / 1_000_000.0)
+        } else {
+            String.format(Locale.US, "%.0f kbps", bps / 1_000.0)
+        }
+    }
+
     companion object {
         const val MPV_VO_MODE_KEY = "mpv-vo-mode"
         const val MPV_VO_MODE_GL = "gl"
         const val MPV_VO_MODE_MEDIACODEC = "mediacodec"
-        const val MPV_VO_MODE_DEFAULT = MPV_VO_MODE_GL
+        const val MPV_VO_MODE_DEFAULT = MPV_VO_MODE_MEDIACODEC
 
         private const val HOOK_TIMEOUT_MS = 3_000L
+        private const val DIAGNOSTICS_POLL_MS = 1_500L
     }
 }

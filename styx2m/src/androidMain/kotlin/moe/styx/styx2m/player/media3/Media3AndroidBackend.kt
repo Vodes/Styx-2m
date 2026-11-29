@@ -4,6 +4,10 @@ import android.content.Context
 import android.graphics.Color
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Debug
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -14,6 +18,7 @@ import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
+import androidx.media3.common.ColorInfo
 import androidx.media3.common.Format
 import androidx.media3.common.Metadata
 import androidx.media3.common.MediaMetadata
@@ -21,6 +26,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
@@ -36,21 +42,34 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.styx.common.data.MediaPreferences
 import moe.styx.common.util.Log
+import moe.styx.styx2m.player.AppDiagnostics
+import moe.styx.styx2m.player.AudioDiagnostics
+import moe.styx.styx2m.player.BufferDiagnostics
+import moe.styx.styx2m.player.ColorDiagnostics
+import moe.styx.styx2m.player.DisplayRefreshRateController
+import moe.styx.styx2m.player.PerformanceDiagnostics
 import moe.styx.styx2m.player.PlaybackSource
 import moe.styx.styx2m.player.PlaybackStatus
 import moe.styx.styx2m.player.PlayerBackendCapabilities
 import moe.styx.styx2m.player.PlayerBackendId
 import moe.styx.styx2m.player.PlayerBackendSink
 import moe.styx.styx2m.player.PlayerBackendWithSurface
+import moe.styx.styx2m.player.PlayerDiagnostics
 import moe.styx.styx2m.player.PlayerTrack
 import moe.styx.styx2m.player.PlayerTrackType
+import moe.styx.styx2m.player.VideoAspectMode
+import moe.styx.styx2m.player.VideoDiagnostics
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 class Media3AndroidBackend(
     private val sink: PlayerBackendSink
@@ -62,21 +81,49 @@ class Media3AndroidBackend(
         supportsAudioTrackSelection = true,
         supportsSubtitleTrackSelection = true,
         supportsLocalFiles = true,
-        supportsHttpStreams = true
+        supportsHttpStreams = true,
+        supportsPlaybackSpeed = true,
+        supportsAspectMode = true,
+        supportsSubtitleDelay = false,
+        supportsDiagnostics = true
     )
 
     private var player: ExoPlayer? = null
     private var context: Context? = null
+    private var playerViewRef: PlayerView? = null
+    private var attachedSurfaceView: SurfaceView? = null
+    private var refreshRateController: DisplayRefreshRateController? = null
     private var pendingLoad: Pair<PlaybackSource, Long>? = null
     private var progressJob: Job? = null
     private var metadataJob: Job? = null
+    private var diagnosticsJob: Job? = null
+    private var diagnosticsEnabled: Boolean = false
+    private var currentAspectMode: VideoAspectMode = VideoAspectMode.FIT
+    private var sourceLabel: String = "Stream"
     private var playbackStatus: PlaybackStatus = PlaybackStatus.Idle
     private val scope = CoroutineScope(Dispatchers.Main.immediate)
     private val trackRefsById = mutableMapOf<Int, TrackRef>()
     private var pendingAudioTrackId: Int? = null
     private var pendingSubtitleTrackId: Int? = null
 
+    private val surfaceCallback = object : SurfaceHolder.Callback {
+        override fun surfaceCreated(holder: SurfaceHolder) {
+            refreshRateController?.attachSurface(holder.surface.takeIf { it.isValid })
+        }
+
+        override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+
+        override fun surfaceDestroyed(holder: SurfaceHolder) {
+            refreshRateController?.attachSurface(null)
+        }
+    }
+
     override fun load(source: PlaybackSource, startAt: Long) {
+        sourceLabel = when (source) {
+            is PlaybackSource.LocalFile -> "Local"
+            is PlaybackSource.RemoteUrl -> "Stream"
+            is PlaybackSource.Unavailable -> "Unavailable"
+        }
         val player = player
         if (player == null) {
             pendingLoad = source to startAt
@@ -115,15 +162,49 @@ class Media3AndroidBackend(
         applyPendingTrackSelection()
     }
 
+    override fun setPlaybackSpeed(speed: Float) {
+        player?.setPlaybackSpeed(speed.coerceIn(0.25f, 4.0f))
+    }
+
+    @OptIn(UnstableApi::class)
+    override fun setAspectMode(mode: VideoAspectMode) {
+        currentAspectMode = mode
+        playerViewRef?.resizeMode = mode.toMedia3ResizeMode()
+    }
+
+    override fun setDiagnosticsEnabled(enabled: Boolean) {
+        diagnosticsEnabled = enabled
+        diagnosticsJob?.cancel()
+        diagnosticsJob = null
+        if (!enabled) return
+
+        diagnosticsJob = scope.launch {
+            while (isActive && diagnosticsEnabled) {
+                player?.let { p ->
+                    sink.onDiagnostics(collectMedia3Diagnostics(p))
+                }
+                delay(DIAGNOSTICS_POLL_MS)
+            }
+        }
+    }
+
     override fun showMessage(message: String, durationMillis: Int) {
         Log.w("Media3") { message }
     }
 
     override fun release() {
+        diagnosticsEnabled = false
+        diagnosticsJob?.cancel()
+        diagnosticsJob = null
         progressJob?.cancel()
         progressJob = null
         metadataJob?.cancel()
         metadataJob = null
+        attachedSurfaceView?.holder?.removeCallback(surfaceCallback)
+        attachedSurfaceView = null
+        playerViewRef = null
+        refreshRateController?.release()
+        refreshRateController = null
         runCatching {
             player?.removeListener(listener)
             player?.release()
@@ -139,6 +220,7 @@ class Media3AndroidBackend(
         pendingSubtitleTrackId = null
     }
 
+    @OptIn(UnstableApi::class)
     @Composable
     override fun RenderSurface(modifier: Modifier, preferences: MediaPreferences?) {
         val context = LocalContext.current
@@ -154,22 +236,43 @@ class Media3AndroidBackend(
             factory = { ctx ->
                 PlayerView(ctx).apply {
                     useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    resizeMode = currentAspectMode.toMedia3ResizeMode()
                     applyBlackLetterboxBackground()
                     this.player = player
+                    playerViewRef = this
+                    bindSurfaceForRefreshRate(this)
                 }
             },
             update = { playerView ->
+                playerViewRef = playerView
+                playerView.resizeMode = currentAspectMode.toMedia3ResizeMode()
                 playerView.applyBlackLetterboxBackground()
                 playerView.player = player
+                bindSurfaceForRefreshRate(playerView)
             },
             modifier = modifier.background(ComposeColor.Black).fillMaxSize()
         )
     }
 
+    @OptIn(UnstableApi::class)
+    private fun bindSurfaceForRefreshRate(playerView: PlayerView) {
+        val surfaceView = playerView.videoSurfaceView as? SurfaceView ?: return
+        if (attachedSurfaceView === surfaceView) return
+        attachedSurfaceView?.holder?.removeCallback(surfaceCallback)
+        attachedSurfaceView = surfaceView
+        surfaceView.holder.addCallback(surfaceCallback)
+        surfaceView.holder.surface?.takeIf { it.isValid }?.let { valid ->
+            refreshRateController?.attachSurface(valid)
+        }
+    }
+
+    @OptIn(UnstableApi::class)
     private fun ensureInitialized(context: Context): ExoPlayer {
         player?.let { return it }
         this.context = context.applicationContext
+        if (refreshRateController == null) {
+            refreshRateController = DisplayRefreshRateController(context)
+        }
 
         val renderersFactory = DefaultRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
@@ -179,6 +282,7 @@ class Media3AndroidBackend(
             onMatroskaTitle = ::onMatroskaTitle
         )
         val newPlayer = ExoPlayer.Builder(context)
+            .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
             .buildWithAssSupport(
                 context = context,
                 renderType = AssRenderType.CUES,
@@ -227,6 +331,9 @@ class Media3AndroidBackend(
         override fun onTracksChanged(tracks: Tracks) {
             logTracks(tracks)
             syncTracks(tracks)
+            player?.videoFormat?.frameRate?.takeIf { it > 0f }?.let { fps ->
+                refreshRateController?.updateVideoFrameRate(fps)
+            }
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -260,6 +367,10 @@ class Media3AndroidBackend(
     private fun updateStatus(status: PlaybackStatus) {
         if (playbackStatus == status) return
         playbackStatus = status
+        refreshRateController?.updatePlaybackActive(status is PlaybackStatus.Playing)
+        player?.videoFormat?.frameRate?.takeIf { it > 0f }?.let { fps ->
+            refreshRateController?.updateVideoFrameRate(fps)
+        }
         sink.onPlaybackStatus(status)
         if (status == PlaybackStatus.Playing) {
             startProgressUpdates()
@@ -503,6 +614,113 @@ class Media3AndroidBackend(
             "metadata=${metadata?.describeEntries() ?: "<null>"}, customData=$customData}"
     }
 
+    @OptIn(UnstableApi::class)
+    private fun VideoAspectMode.toMedia3ResizeMode(): Int = when (this) {
+        VideoAspectMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+        VideoAspectMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+        VideoAspectMode.STRETCH -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun collectMedia3Diagnostics(exo: ExoPlayer): PlayerDiagnostics {
+        val vf = exo.videoFormat
+        val af = exo.audioFormat
+        val counters = exo.videoDecoderCounters
+        val colorInfo = vf?.colorInfo
+
+        val resolution = if (vf != null && vf.width > 0 && vf.height > 0) "${vf.width}x${vf.height}" else null
+        val fps = vf?.frameRate?.takeIf { it > 0f }?.let { String.format(Locale.US, "%.2f", it) }
+        val videoBitrate = vf?.bitrate?.takeIf { it > 0 }?.let { bps ->
+            if (bps >= 1_000_000) String.format(Locale.US, "%.1f Mbps", bps / 1_000_000.0)
+            else String.format(Locale.US, "%.0f kbps", bps / 1_000.0)
+        }
+        val videoCodec = (vf?.codecs ?: vf?.sampleMimeType?.substringAfter('/'))?.uppercase(Locale.US)
+
+        val audioCodec = (af?.codecs ?: af?.sampleMimeType?.substringAfter('/'))?.uppercase(Locale.US)
+        val sampleRate = af?.sampleRate?.takeIf { it > 0 }?.let { String.format(Locale.US, "%.1f kHz", it / 1000.0) }
+        val channels = af?.channelCount?.takeIf { it > 0 }?.let { ch ->
+            when (ch) {
+                1 -> "Mono"
+                2 -> "2.0"
+                6 -> "5.1"
+                8 -> "7.1"
+                else -> "${ch}ch"
+            }
+        }
+        val audioBitrate = af?.bitrate?.takeIf { it > 0 }?.let { bps ->
+            String.format(Locale.US, "%.0f kbps", bps / 1_000.0)
+        }
+
+        val color = colorInfo?.let { ci ->
+            ColorDiagnostics(
+                matrix = ci.colorSpace.toColorSpaceLabel(),
+                primaries = ci.colorRange.toColorRangeLabel(),
+                transfer = ci.colorTransfer.toColorTransferLabel()
+            )
+        }
+
+        val displayFpsVal = refreshRateController?.currentDisplayRefreshRate?.takeIf { it > 0f }?.toDouble()
+        val displayFps = displayFpsVal?.let {
+            if (abs(it - it.roundToInt()) < 0.05) "${it.roundToInt()}" else String.format(Locale.US, "%.2f", it)
+        }
+        val dropped = counters?.droppedBufferCount?.toString()
+
+        val bufferedSec = ((exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L)) / 1000.0
+        val runtime = Runtime.getRuntime()
+        val usedMemMb = ((runtime.totalMemory() - runtime.freeMemory()) + Debug.getNativeHeapAllocatedSize()) / (1024.0 * 1024.0)
+
+        return PlayerDiagnostics(
+            video = VideoDiagnostics(
+                codec = videoCodec,
+                resolution = resolution,
+                fps = fps,
+                bitrate = videoBitrate,
+                decoder = "MediaCodec / FFmpeg"
+            ),
+            audio = AudioDiagnostics(
+                codec = audioCodec,
+                sampleRate = sampleRate,
+                channels = channels,
+                bitrate = audioBitrate
+            ),
+            color = color,
+            performance = PerformanceDiagnostics(
+                renderFps = fps,
+                displayFps = displayFps,
+                droppedFrames = dropped
+            ),
+            buffer = BufferDiagnostics(
+                duration = String.format(Locale.US, "%.1fs", bufferedSec)
+            ),
+            app = AppDiagnostics(
+                player = "Media3",
+                source = sourceLabel,
+                memory = String.format(Locale.US, "%.1f MB", usedMemMb)
+            )
+        )
+    }
+
+    private fun Int.toColorSpaceLabel(): String? = when (this) {
+        C.COLOR_SPACE_BT601 -> "bt.601"
+        C.COLOR_SPACE_BT709 -> "bt.709"
+        C.COLOR_SPACE_BT2020 -> "bt.2020"
+        else -> null
+    }
+
+    private fun Int.toColorRangeLabel(): String? = when (this) {
+        C.COLOR_RANGE_FULL -> "full"
+        C.COLOR_RANGE_LIMITED -> "limited"
+        else -> null
+    }
+
+    private fun Int.toColorTransferLabel(): String? = when (this) {
+        C.COLOR_TRANSFER_SDR -> "sdr"
+        C.COLOR_TRANSFER_ST2084 -> "pq"
+        C.COLOR_TRANSFER_HLG -> "hlg"
+        C.COLOR_TRANSFER_LINEAR -> "linear"
+        else -> null
+    }
+
     private data class TrackRef(
         val group: androidx.media3.common.TrackGroup,
         val trackIndex: Int
@@ -510,6 +728,7 @@ class Media3AndroidBackend(
 
     private companion object {
         const val PROGRESS_UPDATE_MS = 500L
+        const val DIAGNOSTICS_POLL_MS = 1_500L
         const val RETRIEVER_KEY_TITLE = "title"
 
         val RETRIEVER_KEYS = listOf(

@@ -182,6 +182,7 @@ internal fun MpvPlayer.observeMpvProperties(config: MpvSessionConfig) {
         add("seeking" to PropertyFormat.Flag)
         add("demuxer-cache-time" to PropertyFormat.Int64)
         add("metadata/by-key/title" to PropertyFormat.String)
+        add("container-fps" to PropertyFormat.Double)
         if (config.usesMediaCodecVo || config.baseHwdec != "no") {
             add("hwdec-current" to PropertyFormat.String)
         }

@@ -27,6 +27,9 @@ actual class MediaPlayer actual constructor(initialEntryID: String, startAt: Lon
     private var manualSubtitleOverrideId: Int? = null
     private var lastAutomaticTrackSelectionKey: String? = null
 
+    actual override val capabilities: PlayerBackendCapabilities
+        get() = backend.capabilities
+
     actual override fun setPlaying(playing: Boolean) {
         backend.setPlaying(playing)
     }
@@ -47,10 +50,31 @@ actual class MediaPlayer actual constructor(initialEntryID: String, startAt: Lon
         backend.setAudioTrack(id)
     }
 
+    actual override fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.25f, 4.0f)
+        playbackSpeed.value = clamped
+        backend.setPlaybackSpeed(clamped)
+    }
+
+    actual override fun setAspectMode(mode: VideoAspectMode) {
+        aspectMode.value = mode
+        backend.setAspectMode(mode)
+    }
+
+    actual override fun setSubtitleDelayMs(delayMs: Long) {
+        subtitleDelayMs.value = delayMs
+        backend.setSubtitleDelayMs(delayMs)
+    }
+
+    actual override fun setDiagnosticsEnabled(enabled: Boolean) {
+        backend.setDiagnosticsEnabled(enabled)
+    }
+
     actual override fun internalPlayEntry(mediaEntry: MediaEntry, scope: CoroutineScope) {
         manualAudioOverrideId = null
         manualSubtitleOverrideId = null
         lastAutomaticTrackSelectionKey = null
+        diagnostics.value = null
         scope.launch {
             currentEntry.emit(mediaEntry.GUID)
         }
@@ -119,6 +143,10 @@ actual class MediaPlayer actual constructor(initialEntryID: String, startAt: Lon
 
     override fun onChapters(chapters: List<Chapter>) {
         sinkScope.launch { this@MediaPlayer.chapters.emit(chapters) }
+    }
+
+    override fun onDiagnostics(diagnostics: PlayerDiagnostics) {
+        sinkScope.launch { this@MediaPlayer.diagnostics.emit(diagnostics) }
     }
 
     override fun onError(source: String, message: String, throwable: Throwable?) {

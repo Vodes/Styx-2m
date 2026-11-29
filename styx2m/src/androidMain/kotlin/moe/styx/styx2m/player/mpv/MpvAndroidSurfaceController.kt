@@ -28,7 +28,8 @@ internal class MpvAndroidSurfaceController(
     private val isDisposing: () -> Boolean,
     private val currentPlayer: () -> MpvPlayer?,
     private val isPlaneActive: () -> Boolean,
-    private val isPlaneRequested: () -> Boolean
+    private val isPlaneRequested: () -> Boolean,
+    private val onVideoSurfaceChanged: (Surface?) -> Unit = {}
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -257,8 +258,10 @@ internal class MpvAndroidSurfaceController(
 
     private val videoSurfaceCallback = object : SurfaceHolder.Callback {
         override fun surfaceCreated(holder: SurfaceHolder) {
-            pendingVideoSurface = holder.surface.takeIf { it.isValid }
+            val validSurface = holder.surface.takeIf { it.isValid }
+            pendingVideoSurface = validSurface
             videoGeneration += 1L
+            onVideoSurfaceChanged(validSurface)
             scheduleSurfaceSync("videoSurfaceCreated")
         }
 
@@ -282,6 +285,7 @@ internal class MpvAndroidSurfaceController(
 
         override fun surfaceDestroyed(holder: SurfaceHolder) {
             pendingVideoSurface = null
+            onVideoSurfaceChanged(null)
             handoffDestroyedSurface("videoSurfaceDestroyed")
         }
     }

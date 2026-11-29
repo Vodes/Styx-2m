@@ -32,8 +32,12 @@ private val backendDescription = """
     """.trimIndent()
 
 private val mpvVoModeDescription = """
+        mediacodec (default) outputs hardware-decoded video directly to a dedicated plane with a separate subtitle surface, falling back to GL automatically when needed.
         gl renders video and subtitles on a single GL/Vulkan surface using the driver below.
-        mediacodec outputs hardware-decoded video directly to a dedicated plane with a separate subtitle surface, falling back to GL automatically when needed.
+    """.trimIndent()
+
+private val matchRefreshRateDescription = """
+        Votes the video's frame rate to Android so supported displays and Android TV boxes can match refresh rate (respects your device's system Match content frame rate setting on Android 12+).
     """.trimIndent()
 
 @Composable
@@ -98,8 +102,8 @@ fun MpvSettings() {
                 Toggles.ContainerRadioSelect(
                     "MPV Output Mode",
                     mpvVoModeDescription,
-                    value = settings["mpv-vo-mode", "gl"],
-                    choices = listOf("gl", "mediacodec"),
+                    value = settings["mpv-vo-mode", "mediacodec"],
+                    choices = listOf("mediacodec", "gl"),
                 ) { settings["mpv-vo-mode"] = it }
 
                 Toggles.ContainerRadioSelect(
@@ -117,6 +121,15 @@ fun MpvSettings() {
                 Toggles.ContainerSwitch(
                     "Blend Subtitles", MpvDesc.blendSubs, value = preferences.blendSubs,
                 ) { preferences = preferences.copy(blendSubs = it).save() }
+                var matchRefreshRate by remember { mutableStateOf(settings["match-refresh-rate", true]) }
+                Toggles.ContainerSwitch(
+                    "Match Content Frame Rate",
+                    matchRefreshRateDescription,
+                    value = matchRefreshRate,
+                ) {
+                    matchRefreshRate = it
+                    settings["match-refresh-rate"] = it
+                }
                 Spacer(Modifier.height(3.dp))
             }
         }

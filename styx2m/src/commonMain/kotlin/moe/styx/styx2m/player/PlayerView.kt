@@ -1,54 +1,44 @@
 package moe.styx.styx2m.player
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
-import com.russhwolf.settings.get
 import io.github.hristogochev.vortex.screen.ScreenTransition
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import moe.styx.common.compose.extensions.joinAndSyncProgress
 import moe.styx.common.compose.lifecycle.ObserveLifecycleEvents
 import moe.styx.common.compose.navigation.Screen
 import moe.styx.common.compose.navigation.ScreenKey
 import moe.styx.common.compose.navigation.rememberNavigatorScreenModel
-import moe.styx.common.compose.settings
 import moe.styx.common.compose.threads.Heartbeats
 import moe.styx.common.compose.utils.LocalGlobalNavigator
 import moe.styx.common.compose.utils.LocalIsTv
+import moe.styx.common.compose.viewmodels.ListPosViewModel
 import moe.styx.common.compose.viewmodels.MainDataViewModel
 import moe.styx.common.data.MediaActivity
 import moe.styx.common.extension.eqI
-import moe.styx.styx2m.components.player.ControlsRow
-import moe.styx.styx2m.components.player.NameRow
-import moe.styx.styx2m.components.player.PlayerControlsSurface
-import moe.styx.styx2m.components.player.TimelineControls
+import moe.styx.common.extension.toBoolean
 import moe.styx.styx2m.misc.*
+import moe.styx.styx2m.player.touch.TouchPlayerContent
 import moe.styx.styx2m.player.tv.TvPlayerContent
 import kotlin.jvm.Transient
 
-class PlayerView(val entryID: String, private val startAt: Long = 0L,
-                 override val onAppearTransition: ScreenTransition? = null) : Screen {
+class PlayerView(
+    val entryID: String,
+    private val startAt: Long = 0L,
+    override val onAppearTransition: ScreenTransition? = null
+) : Screen {
     override val key: ScreenKey
         get() = "player-$entryID-$startAt"
 
     @Transient
     var mediaPlayer: MediaPlayer = MediaPlayer(entryID, startAt)
 
-
     @Composable
     override fun Content() {
         val nav = LocalGlobalNavigator.current
         val isTv = LocalIsTv.current
+        val scope = rememberCoroutineScope()
         val sm = nav.rememberNavigatorScreenModel("main-vm") { MainDataViewModel() }
         val storage by sm.storageFlow.collectAsState()
         val (_, mediaStorage) = remember(storage) { sm.getMediaStorageForEntryID(entryID, storage) }
@@ -56,8 +46,9 @@ class PlayerView(val entryID: String, private val startAt: Long = 0L,
         KeepScreenOn()
 
         ObserveLifecycleEvents { event ->
-            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP)
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
                 mediaPlayer.setPlaying(false)
+            }
         }
 
         LaunchedEffect(Unit) {
@@ -92,21 +83,69 @@ class PlayerView(val entryID: String, private val startAt: Long = 0L,
         val prev =
             remember(currentEntry, mediaStorage.media) { currentEntry?.let { mediaStorage.entries.findPrevious(currentEntry, mediaStorage.media) } }
 
+        val tvEpisodeListPosModel = if (isTv && mediaStorage.media.GUID.isNotBlank()) {
+            nav.rememberNavigatorScreenModel("tv-episode-pos-${mediaStorage.media.GUID}") { ListPosViewModel() }
+        } else {
+            null
+        }
+
         DisposableEffect(Unit) {
             onDispose {
+                val activeEntryId = mediaPlayer.currentEntry.value
+                if (tvEpisodeListPosModel != null && activeEntryId.isNotBlank()) {
+                    tvEpisodeListPosModel.focusedKey = activeEntryId
+                    tvEpisodeListPosModel.restoreFocus = true
+                }
                 mediaPlayer.releasePlayer()
                 Heartbeats.mediaActivity = null
-                updateWatchedForID(currentEntryState, playerState.progress, mediaPlayer.playbackPercent)
-                sm.updateData(true).joinAndSyncProgress(currentEntryState, sm)
+                updateWatchedForID(activeEntryId, mediaPlayer.progress.value, mediaPlayer.playbackPercent)
+                sm.updateData(true).joinAndSyncProgress(activeEntryId, sm)
             }
         }
 
-        var controlsTimeout by remember { mutableStateOf(4) }
-
         LaunchedEffect(playerState, playbackStatus, currentEntry) {
-            if (currentEntry != null)
+            if (currentEntry != null) {
                 Heartbeats.mediaActivity = MediaActivity(currentEntry.GUID, playerState.progress, playbackStatus == PlaybackStatus.Playing)
+            }
         }
+
+        val sessionSubtitle = remember(mediaStorage.media, currentEntry) {
+            if (mediaStorage.media.isSeries.toBoolean() && currentEntry != null) {
+                buildList {
+                    if (currentEntry.entryNumber.isNotBlank()) add("Episode ${currentEntry.entryNumber}")
+                    val epName = currentEntry.nameEN?.takeIf { it.isNotBlank() } ?: currentEntry.nameDE?.takeIf { it.isNotBlank() }
+                    if (!epName.isNullOrBlank()) add(epName)
+                }.joinToString(" · ").takeIf { it.isNotBlank() }
+            } else {
+                null
+            }
+        }
+
+        PlayerMediaSessionEffect(
+            title = mediaStorage.media.name.ifBlank { playerState.mediaTitle.ifBlank { "Styx2m" } },
+            subtitle = sessionSubtitle,
+            artworkPath = mediaStorage.image?.let { img ->
+                // Pass cached local image path if available in app image cache directory.
+                null
+            },
+            durationSeconds = playerState.fileLength,
+            positionSeconds = playerState.progress,
+            playbackStatus = playbackStatus,
+            hasNext = next != null,
+            hasPrevious = prev != null,
+            onPlay = { mediaPlayer.setPlaying(true) },
+            onPause = { mediaPlayer.setPlaying(false) },
+            onSeekTo = { position ->
+                val clamped = if (playerState.fileLength > 0L) {
+                    position.coerceIn(0L, (playerState.fileLength - 1L).coerceAtLeast(0L))
+                } else {
+                    position.coerceAtLeast(0L)
+                }
+                mediaPlayer.seek(clamped)
+            },
+            onNext = { next?.let { mediaPlayer.playEntry(it, scope) } },
+            onPrevious = { prev?.let { mediaPlayer.playEntry(it, scope) } }
+        )
 
         var isRotationLocked by rememberSaveable { mutableStateOf(false) }
 
@@ -125,69 +164,18 @@ class PlayerView(val entryID: String, private val startAt: Long = 0L,
                 previousEntry = prev
             )
         } else {
-            PlayerControlsSurface(Modifier.fillMaxSize(), onTap = {
-                controlsTimeout = if (controlsTimeout > 0) 0 else 3
-            }, onSeekForward = {
-                if (playerState.progress < playerState.fileLength - 15) {
-                    mediaPlayer.seek(playerState.progress + 10)
-                    controlsTimeout = 2
-                    return@PlayerControlsSurface true
-                }
-                return@PlayerControlsSurface false
-            }, onSeekBackward = {
-                if (playerState.progress > 7) {
-                    mediaPlayer.seek(playerState.progress - 5)
-                    controlsTimeout = 2
-                    return@PlayerControlsSurface true
-                }
-                return@PlayerControlsSurface false
-            }, onChapterSkipForward = {
-                val validChapter = playerState.chapters.sortedBy { it.time }.find { it.time > playerState.progress }
-                if (playerState.chapters.isEmpty() || validChapter == null)
-                    return@PlayerControlsSurface false
-                mediaPlayer.seek(validChapter.time.toLong())
-                return@PlayerControlsSurface true
-            }, onChapterSkipBackward = {
-                val validChapter = playerState.chapters.sortedBy { it.time }.findLast { it.time < (playerState.progress - 2) }
-                if (playerState.chapters.isEmpty() || validChapter == null)
-                    return@PlayerControlsSurface false
-                mediaPlayer.seek(validChapter.time.toLong())
-                return@PlayerControlsSurface true
-            }) {
-                Row(Modifier.zIndex(0F).fillMaxSize()) {
-                    mediaPlayer.PlayerComponent(mediaStorage.entries, mediaStorage.preferences)
-                }
-                AnimatedVisibility(controlsTimeout != 0, enter = fadeIn(), exit = fadeOut()) {
-                    LaunchedEffect(key1 = "") {
-                        while (controlsTimeout != 0) {
-                            controlsTimeout--
-                            if (controlsTimeout < 0)
-                                controlsTimeout = 0
-                            delay(1000)
-                        }
-                    }
-
-                    Column(Modifier.zIndex(1F).fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        NameRow(
-                            playerState.mediaTitle,
-                            mediaStorage.media,
-                            currentEntry,
-                            nav,
-                            playerState.trackList,
-                            mediaPlayer,
-                            isRotationLocked,
-                            { isRotationLocked = !isRotationLocked }) { controlsTimeout = 3 }
-                        ControlsRow(mediaPlayer, playbackStatus, playerState.progress, playerState.chapters, next, prev) { controlsTimeout = 4 }
-                        TimelineControls(
-                            mediaPlayer,
-                            playerState.progress,
-                            playerState.cacheEnd,
-                            playerState.fileLength,
-                            playerState.chapters
-                        ) { controlsTimeout = 4 }
-                    }
-                }
-            }
+            TouchPlayerContent(
+                nav = nav,
+                mediaPlayer = mediaPlayer,
+                mediaStorage = mediaStorage,
+                playerState = playerState,
+                playbackStatus = playbackStatus,
+                currentEntry = currentEntry,
+                nextEntry = next,
+                previousEntry = prev,
+                isRotationLocked = isRotationLocked,
+                onToggleRotationLock = { isRotationLocked = !isRotationLocked }
+            )
         }
     }
 }

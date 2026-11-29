@@ -20,14 +20,24 @@ abstract class AMediaPlayer(val initialEntryID: String, val startAt: Long = 0L) 
     val trackList = MutableStateFlow(emptyList<PlayerTrack>())
     val chapters = MutableStateFlow(emptyList<Chapter>())
     val playbackStatus = MutableStateFlow<PlaybackStatus>(PlaybackStatus.Idle)
+    val diagnostics = MutableStateFlow<PlayerDiagnostics?>(null)
+    val playbackSpeed = MutableStateFlow(1.0f)
+    val aspectMode = MutableStateFlow(VideoAspectMode.FIT)
+    val subtitleDelayMs = MutableStateFlow(0L)
     var playbackPercent = 0.0F
     var isPaused = false
     var mainVm: MainDataViewModel? = null
+
+    abstract val capabilities: PlayerBackendCapabilities
 
     abstract fun setPlaying(playing: Boolean)
     abstract fun seek(position: Long)
     abstract fun setSubtitleTrack(id: Int)
     abstract fun setAudioTrack(id: Int)
+    abstract fun setPlaybackSpeed(speed: Float)
+    abstract fun setAspectMode(mode: VideoAspectMode)
+    abstract fun setSubtitleDelayMs(delayMs: Long)
+    abstract fun setDiagnosticsEnabled(enabled: Boolean)
 
     fun playEntry(mediaEntry: MediaEntry, scope: CoroutineScope) {
         updateWatchedForID(currentEntry.value, progress.value, playbackPercent)
@@ -67,11 +77,16 @@ data class PlayerState(
 )
 
 expect class MediaPlayer(initialEntryID: String, startAt: Long = 0L) : AMediaPlayer {
+    override val capabilities: PlayerBackendCapabilities
     override fun releasePlayer()
     override fun seek(position: Long)
     override fun setAudioTrack(id: Int)
     override fun setSubtitleTrack(id: Int)
     override fun setPlaying(playing: Boolean)
+    override fun setPlaybackSpeed(speed: Float)
+    override fun setAspectMode(mode: VideoAspectMode)
+    override fun setSubtitleDelayMs(delayMs: Long)
+    override fun setDiagnosticsEnabled(enabled: Boolean)
     override fun internalPlayEntry(mediaEntry: MediaEntry, scope: CoroutineScope)
 
     @Composable
