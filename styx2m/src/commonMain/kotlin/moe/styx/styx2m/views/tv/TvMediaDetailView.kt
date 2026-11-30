@@ -93,13 +93,12 @@ class TvMediaDetailView(private val mediaID: String) : Screen {
                             }
                         )
                         LaunchedEffect(listState) {
-                            snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
-                                .collect { (index, offset) ->
-                                    if (!episodeListPosModel.restoreFocus) {
-                                        episodeListPosModel.scrollIndex = index
-                                        episodeListPosModel.scrollOffset = offset
-                                    }
+                            snapshotFlow { listState.isScrollInProgress }.collect { inProgress ->
+                                if (!inProgress && !episodeListPosModel.restoreFocus) {
+                                    episodeListPosModel.scrollIndex = listState.firstVisibleItemIndex
+                                    episodeListPosModel.scrollOffset = listState.firstVisibleItemScrollOffset
                                 }
+                            }
                         }
                         EpisodeList(
                             storage,
@@ -168,7 +167,7 @@ class TvMediaDetailView(private val mediaID: String) : Screen {
     ) {
         val nav = LocalGlobalNavigator.current
         val scrollState = rememberScrollState()
-        val preferGerman = settings["prefer-german-metadata", false]
+        val preferGerman = remember { settings["prefer-german-metadata", false] }
         val synopsis = remember(mediaStorage, preferGerman) {
             if (!mediaStorage.media.synopsisDE.isNullOrBlank() && preferGerman) {
                 mediaStorage.media.synopsisDE

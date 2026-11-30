@@ -62,7 +62,9 @@ class MovieDetailView(private val mediaID: String) : Screen {
             return
         }
         val sizes = LocalLayoutSize.current
-        val watched = movieEntry?.let { storage.watchedList.find { it.entryID eqI movieEntry.GUID } }
+        val watched = remember(movieEntry, storage.watchedList) {
+            movieEntry?.let { storage.watchedByEntryId[it.GUID.lowercase()] }
+        }
         var showMediaInfoDialog by remember { mutableStateOf(false) }
         if (showMediaInfoDialog && movieEntry != null) {
             MediaInfoDialog(movieEntry) { showMediaInfoDialog = false }
@@ -149,7 +151,8 @@ class MovieDetailView(private val mediaID: String) : Screen {
                 if (movieEntry != null)
                     DownloadRow(movieEntry)
                 Spacer(Modifier.weight(1f))
-                Text(movieEntry?.fileSize?.readableSize() ?: "", style = MaterialTheme.typography.bodyMedium)
+                val sizeLabel = remember(movieEntry?.fileSize) { movieEntry?.fileSize?.readableSize() ?: "" }
+                Text(sizeLabel, style = MaterialTheme.typography.bodyMedium)
             }
             if (watched != null) {
                 WatchedIndicator(watched, Modifier.fillMaxWidth().padding(0.dp, 2.dp, 0.dp, 5.dp))
@@ -163,7 +166,9 @@ class MovieDetailView(private val mediaID: String) : Screen {
         val currentlyDownloading by DownloadQueue.currentDownload.collectAsState()
         val queued by DownloadQueue.queuedEntries.collectAsState()
         Row(Modifier.padding(3.dp), verticalAlignment = Alignment.CenterVertically) {
-            val isDownloaded = downloaded.find { it.entryID eqI entry.GUID } != null
+            val isDownloaded = remember(downloaded, entry.GUID) {
+                downloaded.any { it.entryID eqI entry.GUID }
+            }
             val isQueued = queued.contains(entry.GUID)
             val progress = currentlyDownloading?.let { if (it.entryID eqI entry.GUID) it else null }
             if (isQueued || progress != null) {

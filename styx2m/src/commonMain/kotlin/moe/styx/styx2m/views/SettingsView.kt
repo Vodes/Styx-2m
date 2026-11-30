@@ -108,7 +108,7 @@ private fun TvSettingsContent() {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (overviewSm.versionState?.canUpdate() == true) {
-            item {
+            item(key = "app-update", contentType = "settings-section") {
                 TvSettingsSection("App Update") {
                     AppUpdateControls(
                         overviewSm.versionState!!.availableUpdate,
@@ -117,11 +117,11 @@ private fun TvSettingsContent() {
                 }
             }
         }
-        item { TvSettingsSection("Appearance Settings") { AppearanceSettings() } }
-        item { TvSettingsSection("Metadata Settings") { MetadataSettings() } }
-        item { TvSettingsSection("Tracking Settings") { TrackingSettings() } }
-        item { TvSettingsSection("App Settings") { AppSettings() } }
-        item { TvSettingsSection("Player Settings") { MpvSettings() } }
+        item(key = "appearance", contentType = "settings-section") { TvSettingsSection("Appearance Settings") { AppearanceSettings() } }
+        item(key = "metadata", contentType = "settings-section") { TvSettingsSection("Metadata Settings") { MetadataSettings() } }
+        item(key = "tracking", contentType = "settings-section") { TvSettingsSection("Tracking Settings") { TrackingSettings() } }
+        item(key = "app", contentType = "settings-section") { TvSettingsSection("App Settings") { AppSettings() } }
+        item(key = "player", contentType = "settings-section") { TvSettingsSection("Player Settings") { MpvSettings() } }
     }
 }
 

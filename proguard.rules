@@ -1,14 +1,4 @@
--keepclasseswithmembers public class moe.styx.MainKt {
-    public static void main(java.lang.String[]);
-}
-
 -dontwarn kotlinx.coroutines.debug.*
-
--keep class kotlin.** { *; }
--keep class kotlinx.** { *; }
--keep class kotlinx.coroutines.** { *; }
--keep class org.jetbrains.skia.** { *; }
--keep class org.jetbrains.skiko.** { *; }
 
 -assumenosideeffects public class androidx.compose.runtime.ComposerKt {
     void sourceInformation(androidx.compose.runtime.Composer,java.lang.String);
@@ -56,9 +46,17 @@
 -keepclasseswithmembers class moe.styx.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
--keepclasseswithmembers class dev.cbyrne.** {
+-keep,includedescriptorclasses class pw.vodes.**$$serializer { *; }
+-keepclassmembers class pw.vodes.** {
+    *** Companion;
+}
+-keepclasseswithmembers class pw.vodes.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+
+# Keep native JNI bridges and callbacks for MPV & libass
+-keep class com.edde746.mpv.** { *; }
+-keep class io.github.peerless2012.ass.** { *; }
 
 # When kotlinx.serialization.json.JsonObjectSerializer occurs
 
@@ -83,27 +81,14 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
-# Ktor
--keep class io.ktor.** { *; }
--keep class kotlinx.coroutines.** { *; }
--keep class kotlinx.serialization.**
--keep class dev.cbyrne.**
+
+# Ktor / Logging
 -dontwarn kotlinx.atomicfu.**
 -dontwarn io.netty.**
 -dontwarn com.typesafe.**
 -dontwarn org.slf4j.**
 -keep class org.slf4j.**
 -keep class * implements org.slf4j.Logger
-
--keep class moe.styx.**
--keep class oshi.**
-
--keep class com.sun.jna.** { *; }
--keep class * implements com.sun.jna.** { *; }
-
--dontwarn java.awt.*
--keep class com.sun.jna.* { *; }
--keepclassmembers class * extends com.sun.jna.* { public *; }
 
 -keepclassmembers enum * {
    public static **[] values();

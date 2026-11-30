@@ -17,7 +17,10 @@ import moe.styx.common.compose.AppContextImpl.appConfig
 import moe.styx.common.compose.settings
 import moe.styx.common.http.getHttpClient
 import moe.styx.common.util.Log
+import moe.styx.common.util.launchThreaded
 import moe.styx.styx2m.views.settings.cleanupDownloadedUpdates
+
+private val deviceAppConfig: AppConfig by lazy { fetchDeviceAppConfig(AppContextImpl.get()) }
 
 class AndroidApp : Application() {
     companion object {
@@ -28,7 +31,9 @@ class AndroidApp : Application() {
         super.onCreate()
         INSTANCE = this
         AppContextImpl.setUp(this)
-        cleanupDownloadedUpdates()
+        launchThreaded {
+            cleanupDownloadedUpdates()
+        }
     }
 }
 
@@ -44,7 +49,7 @@ class AppActivity : ComponentActivity() {
         val isTv = packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
         getHttpClient("${BuildConfig.APP_NAME} (Android${if (isTv) "-TV" else ""}) - ${BuildConfig.APP_VERSION}", enableZstd = !isTv)
         settings["is-tv"] = isTv
-        appConfig = { fetchDeviceAppConfig(this) }
+        appConfig = { deviceAppConfig }
         Log.debugEnabled = true
         setContent {
             App()

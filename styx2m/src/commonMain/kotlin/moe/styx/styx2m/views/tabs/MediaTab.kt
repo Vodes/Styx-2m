@@ -24,7 +24,6 @@ import moe.styx.common.compose.utils.LocalGlobalNavigator
 import moe.styx.common.compose.utils.SearchState
 import moe.styx.common.compose.viewmodels.ListPosViewModel
 import moe.styx.common.compose.viewmodels.MainDataViewModel
-import moe.styx.common.extension.eqI
 import moe.styx.common.extension.toBoolean
 
 class MediaTab(private val movies: Boolean = false, private val favourites: Boolean = false) : Tab {
@@ -63,18 +62,24 @@ class MediaTab(private val movies: Boolean = false, private val favourites: Bool
         val useList = if (favourites) false else settings["$key-list", false]
         val listPosModel = nav.rememberNavigatorScreenModel("$key-pos-$useList") { ListPosViewModel() }
 
-        val filtered = remember(storage) {
+        val filtered = remember(storage.mediaList, if (favourites) storage.favouritesList else null) {
             storage.mediaList.let { mediaList ->
-                if (favourites)
-                    mediaList.filter { m -> storage.favouritesList.find { it.mediaID eqI m.GUID } != null }
-                else
+                if (favourites) {
+                    val favByMediaId = storage.favouriteByMediaId
+                    mediaList.filter { m -> m.GUID.lowercase() in favByMediaId }
+                } else {
                     if (movies) mediaList.filter { !it.isSeries.toBoolean() } else mediaList.filter { it.isSeries.toBoolean() }
+                }
             }
         }
-        val availableGenres = remember(storage) { filtered.getDistinctGenres() }
-        val availableCategories = remember(storage) { filtered.getDistinctCategories(storage.categoryList) }
-        val initialState = runBlocking { searchStore.get() ?: SearchState() }
-        val mediaSearch = MediaSearch(searchStore, initialState, availableGenres, availableCategories, favourites)
+        val availableGenres = remember(filtered) { filtered.getDistinctGenres() }
+        val availableCategories = remember(filtered, storage.categoryList) {
+            filtered.getDistinctCategories(storage.categoryList)
+        }
+        val initialState = remember(searchStore) { runBlocking { searchStore.get() ?: SearchState() } }
+        val mediaSearch = remember(searchStore, initialState, availableGenres, availableCategories, favourites) {
+            MediaSearch(searchStore, initialState, availableGenres, availableCategories, favourites)
+        }
         barWithListComp(
             mediaSearch,
             initialState,

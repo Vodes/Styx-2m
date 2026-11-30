@@ -5,9 +5,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Surface
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -39,17 +37,23 @@ import kotlin.math.roundToInt
 @Composable
 internal fun App() = AppTheme {
     val baseDensity = LocalDensity.current
-    val isTv = settings["is-tv", false]
+    val isTv = remember { settings["is-tv", false] }
     InitLifeCycleListener()
     Surface(modifier = Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val currentSizes = LayoutSizes(maxWidth.value.roundToInt(), maxHeight.value.roundToInt())
-            val appDensity = if (isTv) {
-                Density(baseDensity.density * 0.9f, baseDensity.fontScale * 0.92f)
-            } else {
-                baseDensity
+            val widthDp = maxWidth.value.roundToInt()
+            val heightDp = maxHeight.value.roundToInt()
+            val currentSizes = remember(widthDp, heightDp) { LayoutSizes(widthDp, heightDp) }
+            val appDensity = remember(isTv, baseDensity) {
+                if (isTv) {
+                    Density(baseDensity.density * 0.9f, baseDensity.fontScale * 0.92f)
+                } else {
+                    baseDensity
+                }
             }
-            settings["is-tablet"] = currentSizes.isProbablyTablet
+            LaunchedEffect(currentSizes.isProbablyTablet) {
+                settings["is-tablet"] = currentSizes.isProbablyTablet
+            }
 
             val darkState = LocalThemeIsDark.current
             val toasterState = rememberToasterState()

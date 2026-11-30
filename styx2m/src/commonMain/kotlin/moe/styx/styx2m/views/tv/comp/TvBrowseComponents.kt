@@ -45,6 +45,14 @@ import moe.styx.common.extension.toBoolean
 import moe.styx.styx2m.misc.handleDPadKeyEvents
 import moe.styx.styx2m.misc.pushMediaView
 
+private class TvBrowserFocusState {
+    var focusedIndex: Int? = null
+    var headerHasFocus: Boolean = false
+    var initialListFocusHandled: Boolean = false
+    var resetListTargetToStart: Boolean = false
+    var previousMediaIds: List<String> = emptyList()
+}
+
 @Composable
 fun TvMediaBrowser(
     mediaSearch: MediaSearch,
@@ -55,11 +63,8 @@ fun TvMediaBrowser(
 ) {
     val nav = LocalGlobalNavigator.current
     val scope = rememberCoroutineScope()
-    var focusedIndex by remember { mutableStateOf<Int?>(null) }
-    var headerHasFocus by remember { mutableStateOf(false) }
-    var initialListFocusHandled by remember { mutableStateOf(false) }
-    var resetListTargetToStart by remember { mutableStateOf(false) }
-    var previousMediaIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    val focusState = remember { TvBrowserFocusState() }
+    val preferGerman = remember { settings["prefer-german-metadata", false] }
     val searchFocusRequester = remember { FocusRequester() }
     val controlsFocusRequester = remember { FocusRequester() }
     val mediaIds = remember(mediaList) { mediaList.map(Media::GUID) }
@@ -75,19 +80,13 @@ fun TvMediaBrowser(
         }
     }
     val listState = rememberLazyListState(initialListItemIndex, listPosViewModel.scrollOffset)
-    val imageById = remember(storage.imageList) {
-        storage.imageList.associateBy { it.GUID.lowercase() }
-    }
-    val entriesByMediaId = remember(storage.entryList) {
-        storage.entryList.groupBy { it.mediaID.lowercase() }
-    }
-    val watchedByEntryId = remember(storage.watchedList) {
-        storage.watchedList.associateBy { it.entryID.lowercase() }
-    }
-    val unseenCountByMediaId = remember(showUnseen, entriesByMediaId, watchedByEntryId) {
+    val imageById = storage.imageById
+    val entriesByMediaId = storage.entriesByMediaId
+    val unseenCountByMediaId = remember(showUnseen, storage.entryList, storage.watchedList) {
         if (!showUnseen) {
             emptyMap()
         } else {
+            val watchedByEntryId = storage.watchedByEntryId
             entriesByMediaId.mapValues { (_, entries) ->
                 entries.count { (watchedByEntryId[it.GUID.lowercase()]?.maxProgress ?: 0F) < 85F }
             }
@@ -114,27 +113,27 @@ fun TvMediaBrowser(
         }
     }
 
-    val preferredFocusIndex = remember(mediaList, focusedIndex, listPosViewModel.scrollIndex, listPosViewModel.focusedKey, resetListTargetToStart) {
-        when {
+    fun preferredFocusIndex(): Int? {
+        return when {
             mediaList.isEmpty() -> null
-            resetListTargetToStart -> 0
+            focusState.resetListTargetToStart -> 0
             listPosViewModel.focusedKey.isNotBlank() -> {
                 mediaList.indexOfFirst { it.GUID eqI listPosViewModel.focusedKey }
                     .takeIf { it >= 0 }
             }
 
-            focusedIndex != null && focusedIndex in mediaList.indices -> focusedIndex
+            focusState.focusedIndex != null && focusState.focusedIndex in mediaList.indices -> focusState.focusedIndex
             else -> listPosViewModel.scrollIndex.coerceIn(0, mediaList.lastIndex)
         }
     }
 
     LaunchedEffect(mediaIds) {
-        val resultsChanged = previousMediaIds != mediaIds
-        previousMediaIds = mediaIds
+        val resultsChanged = focusState.previousMediaIds != mediaIds
+        focusState.previousMediaIds = mediaIds
 
-        if (resultsChanged && headerHasFocus) {
-            focusedIndex = null
-            resetListTargetToStart = true
+        if (resultsChanged && focusState.headerHasFocus) {
+            focusState.focusedIndex = null
+            focusState.resetListTargetToStart = true
             listPosViewModel.scrollIndex = 0
             listPosViewModel.scrollOffset = 0
             listPosViewModel.focusedKey = ""
@@ -142,18 +141,18 @@ fun TvMediaBrowser(
         }
 
         if (mediaList.isEmpty()) {
-            focusedIndex = null
+            focusState.focusedIndex = null
             return@LaunchedEffect
         }
 
-        val initialIndex = preferredFocusIndex ?: 0
-        if (!initialListFocusHandled && !headerHasFocus) {
+        val initialIndex = preferredFocusIndex() ?: 0
+        if (!focusState.initialListFocusHandled && !focusState.headerHasFocus) {
             ensureItemVisible(initialIndex)
             delay(32)
             focusRequesters.getOrNull(initialIndex)?.requestFocus()
-            initialListFocusHandled = true
-        } else if (focusedIndex !in mediaList.indices) {
-            focusedIndex = initialIndex
+            focusState.initialListFocusHandled = true
+        } else if (focusState.focusedIndex !in mediaList.indices) {
+            focusState.focusedIndex = initialIndex
         }
     }
 
@@ -174,7 +173,7 @@ fun TvMediaBrowser(
     }
 
     fun focusListTarget() {
-        preferredFocusIndex?.let { target ->
+        preferredFocusIndex()?.let { target ->
             scope.launch {
                 ensureItemVisible(target)
                 focusRequesters.getOrNull(target)?.requestFocus()
@@ -195,13 +194,13 @@ fun TvMediaBrowser(
                 contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                item(key = "tv-search-header") {
+                item(key = "tv-search-header", contentType = "header") {
                     TvMediaSearchHeader(
                         mediaSearch = mediaSearch,
                         searchFocusRequester = searchFocusRequester,
                         controlsFocusRequester = controlsFocusRequester,
                         onHeaderFocused = {
-                            headerHasFocus = true
+                            focusState.headerHasFocus = true
                         },
                         onMoveDownToList = {
                             if (mediaList.isNotEmpty()) {
@@ -213,7 +212,7 @@ fun TvMediaBrowser(
                 }
 
                 if (mediaList.isEmpty()) {
-                    item(key = "tv-empty-state") {
+                    item(key = "tv-empty-state", contentType = "empty") {
                         Box(
                             Modifier
                                 .fillMaxWidth()
@@ -226,19 +225,24 @@ fun TvMediaBrowser(
                     return@LazyColumn
                 }
 
-                itemsIndexed(mediaList, key = { _, media -> media.GUID }) { index, media ->
+                itemsIndexed(
+                    mediaList,
+                    key = { _, media -> media.GUID },
+                    contentType = { _, _ -> "media" }
+                ) { index, media ->
                     val mediaId = media.GUID.lowercase()
                     val entries = entriesByMediaId[mediaId].orEmpty()
                     TvMediaListItem(
                         media = media,
                         image = imageById[media.thumbID?.lowercase()],
                         entries = entries,
+                        preferGerman = preferGerman,
                         focusRequester = focusRequesters[index],
                         unseenCount = unseenCountByMediaId[mediaId] ?: 0,
                         onFocused = {
-                            headerHasFocus = false
-                            resetListTargetToStart = false
-                            focusedIndex = index
+                            focusState.headerHasFocus = false
+                            focusState.resetListTargetToStart = false
+                            focusState.focusedIndex = index
                             listPosViewModel.scrollIndex = index
                             listPosViewModel.scrollOffset = 0
                             listPosViewModel.focusedKey = media.GUID
@@ -273,6 +277,7 @@ private fun TvMediaListItem(
     media: Media,
     image: Image?,
     entries: List<MediaEntry>,
+    preferGerman: Boolean,
     focusRequester: FocusRequester,
     unseenCount: Int,
     onFocused: () -> Unit,
@@ -280,7 +285,6 @@ private fun TvMediaListItem(
     onMoveDown: (() -> Unit)?,
     onOpen: () -> Unit
 ) {
-    val preferGerman = settings["prefer-german-metadata", false]
     var hasFocus by remember { mutableStateOf(false) }
     val synopsis = remember(media, preferGerman) {
         if (!media.synopsisDE.isNullOrBlank() && preferGerman) {
@@ -298,7 +302,6 @@ private fun TvMediaListItem(
             ?.joinToString("  •  ")
             .orEmpty()
     }
-    val painter = image?.getPainter()
     val interactionSource = remember { MutableInteractionSource() }
     val progressLabel = remember(media, entries, unseenCount) {
         if (media.isSeries.toBoolean()) {
@@ -342,33 +345,7 @@ private fun TvMediaListItem(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.Top
             ) {
-                Box(Modifier.width(96.dp).aspectRatio(0.71f)) {
-                    if (painter != null) {
-                        KamelImage(
-                            { painter },
-                            contentDescription = media.name,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize().padding(2.dp).clip(AppShapes.medium),
-                            onLoading = {
-                                Box(
-                                    Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant)
-                                )
-                            }
-                        )
-                    } else {
-                        Box(
-                            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                media.name,
-                                modifier = Modifier.padding(12.dp),
-                                maxLines = 4,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
+                TvMediaPoster(mediaName = media.name, image = image)
 
                 Column(
                     Modifier.weight(1f),
@@ -426,6 +403,41 @@ private fun TvMediaListItem(
                     modifier = Modifier.padding(10.dp, 5.dp),
                     color = MaterialTheme.colorScheme.onSecondary,
                     style = MaterialTheme.typography.labelLarge
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvMediaPoster(
+    mediaName: String,
+    image: Image?
+) {
+    val painter = image?.getPainter()
+    Box(Modifier.width(96.dp).aspectRatio(0.71f)) {
+        if (painter != null) {
+            KamelImage(
+                { painter },
+                contentDescription = mediaName,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().padding(2.dp).clip(AppShapes.medium),
+                onLoading = {
+                    Box(
+                        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant)
+                    )
+                }
+            )
+        } else {
+            Box(
+                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    mediaName,
+                    modifier = Modifier.padding(12.dp),
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

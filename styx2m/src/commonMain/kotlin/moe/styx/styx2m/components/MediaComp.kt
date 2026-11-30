@@ -8,6 +8,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.russhwolf.settings.get
@@ -42,16 +43,19 @@ fun MetadataArea(
 
 @Composable
 fun AboutView(media: Media, layoutSizes: LayoutSizes) {
-    val preferGerman = settings["prefer-german-metadata", false]
-    val synopsis = if (!media.synopsisDE.isNullOrBlank() && preferGerman) media.synopsisDE else media.synopsisEN
+    val preferGerman = remember { settings["prefer-german-metadata", false] }
+    val cleanSynopsis = remember(media, preferGerman) {
+        val raw = if (!media.synopsisDE.isNullOrBlank() && preferGerman) media.synopsisDE else media.synopsisEN
+        raw?.takeIf { it.isNotBlank() }?.removeSomeHTMLTags()
+    }
     Text("About", Modifier.padding(6.dp, 2.dp), style = MaterialTheme.typography.titleLarge)
     MediaGenreListing(media)
-    if (!synopsis.isNullOrBlank()) {
+    if (!cleanSynopsis.isNullOrBlank()) {
         SelectionContainer {
             if (!layoutSizes.isLandScape && !layoutSizes.isMedium)
-                ExpandableText(synopsis.removeSomeHTMLTags(), Modifier.padding(6.dp), 4, MaterialTheme.typography.bodyMedium, false)
+                ExpandableText(cleanSynopsis, Modifier.padding(6.dp), 4, MaterialTheme.typography.bodyMedium, false)
             else
-                Text(synopsis.removeSomeHTMLTags(), Modifier.padding(6.dp), style = MaterialTheme.typography.bodyMedium)
+                Text(cleanSynopsis, Modifier.padding(6.dp), style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

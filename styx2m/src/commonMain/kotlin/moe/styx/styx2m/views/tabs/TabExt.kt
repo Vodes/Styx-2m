@@ -27,7 +27,6 @@ import moe.styx.common.compose.viewmodels.ListPosViewModel
 import moe.styx.common.compose.viewmodels.MainDataViewModelStorage
 import moe.styx.common.data.Favourite
 import moe.styx.common.data.Media
-import moe.styx.common.extension.eqI
 import moe.styx.styx2m.misc.pushMediaView
 import moe.styx.styx2m.views.FloatingBottomNavContentPadding
 import moe.styx.styx2m.views.tv.comp.TvMediaBrowser
@@ -99,10 +98,24 @@ private fun MediaGrid(
     val nav = LocalGlobalNavigator.current
     val listState = rememberLazyGridState(listPosViewModel.scrollIndex, listPosViewModel.scrollOffset)
     val bottomPadding = mainBottomScrollPadding(sizes, 7.dp)
-    LaunchedEffect(listState.isScrollInProgress) {
-        if (!listState.isScrollInProgress) {
-            listPosViewModel.scrollIndex = listState.firstVisibleItemIndex
-            listPosViewModel.scrollOffset = listState.firstVisibleItemScrollOffset
+    val columns = remember(sizes) { getGridCells(sizes) }
+    val imageById = storage.imageById
+    val unseenCountByMediaId = remember(showUnseen, storage.entryList, storage.watchedList) {
+        if (!showUnseen) {
+            emptyMap()
+        } else {
+            val watchedByEntryId = storage.watchedByEntryId
+            storage.entriesByMediaId.mapValues { (_, entries) ->
+                entries.count { (watchedByEntryId[it.GUID.lowercase()]?.maxProgress ?: 0F) < 85F }
+            }
+        }
+    }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }.collect { inProgress ->
+            if (!inProgress) {
+                listPosViewModel.scrollIndex = listState.firstVisibleItemIndex
+                listPosViewModel.scrollOffset = listState.firstVisibleItemScrollOffset
+            }
         }
     }
     ScrollToTopContainer(
@@ -110,32 +123,22 @@ private fun MediaGrid(
         scrollableState = listState,
         fabPadding = mainScrollToTopFabPadding(sizes)
     ) {
-        if (showUnseen) {
-            LazyVerticalGrid(
-                columns = getGridCells(sizes),
-                contentPadding = PaddingValues(start = 10.dp, top = 7.dp, end = 10.dp, bottom = bottomPadding),
-                state = listState
-            ) {
-                items(mediaList, key = { it.GUID }) {
-                    Row(modifier = Modifier.animateItem()) {
+        LazyVerticalGrid(
+            columns = columns,
+            contentPadding = PaddingValues(start = 10.dp, top = 7.dp, end = 10.dp, bottom = bottomPadding),
+            state = listState
+        ) {
+            items(mediaList, key = { it.GUID }, contentType = { "media" }) { media ->
+                val image = media.thumbID?.let { imageById[it.lowercase()] }
+                Row(modifier = Modifier.animateItem()) {
+                    if (showUnseen) {
                         AnimeCard(
-                            it to storage.imageList.find { img -> img.GUID eqI it.thumbID },
-                            true,
-                            entryList = storage.entryList,
-                            watchedEntries = storage.watchedList
-                        ) { nav.pushMediaView(it) }
-                    }
-                }
-            }
-        } else {
-            LazyVerticalGrid(
-                columns = getGridCells(sizes),
-                contentPadding = PaddingValues(start = 10.dp, top = 7.dp, end = 10.dp, bottom = bottomPadding),
-                state = listState
-            ) {
-                items(mediaList, key = { it.GUID }) {
-                    Row(modifier = Modifier.animateItem()) {
-                        AnimeCard(it to storage.imageList.find { img -> img.GUID eqI it.thumbID }) { nav.pushMediaView(it) }
+                            media to image,
+                            showUnseenBadge = true,
+                            unseenCount = unseenCountByMediaId[media.GUID.lowercase()] ?: 0
+                        ) { nav.pushMediaView(media) }
+                    } else {
+                        AnimeCard(media to image) { nav.pushMediaView(media) }
                     }
                 }
             }
@@ -152,10 +155,13 @@ private fun MediaList(
 ) {
     val nav = LocalGlobalNavigator.current
     val listState = rememberLazyListState(listPosViewModel.scrollIndex, listPosViewModel.scrollOffset)
-    LaunchedEffect(listState.isScrollInProgress) {
-        if (!listState.isScrollInProgress) {
-            listPosViewModel.scrollIndex = listState.firstVisibleItemIndex
-            listPosViewModel.scrollOffset = listState.firstVisibleItemScrollOffset
+    val imageById = storage.imageById
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }.collect { inProgress ->
+            if (!inProgress) {
+                listPosViewModel.scrollIndex = listState.firstVisibleItemIndex
+                listPosViewModel.scrollOffset = listState.firstVisibleItemScrollOffset
+            }
         }
     }
     ScrollToTopContainer(
@@ -167,9 +173,10 @@ private fun MediaList(
             state = listState,
             contentPadding = PaddingValues(bottom = mainBottomScrollPadding(sizes))
         ) {
-            items(mediaList, key = { it.GUID }) {
+            items(mediaList, key = { it.GUID }, contentType = { "media" }) { media ->
+                val image = media.thumbID?.let { imageById[it.lowercase()] }
                 Row(Modifier.animateItem().padding(3.dp)) {
-                    AnimeListItem(it, storage.imageList.find { img -> img.GUID eqI it.thumbID }) { nav.pushMediaView(it) }
+                    AnimeListItem(media, image) { nav.pushMediaView(media) }
                 }
             }
         }

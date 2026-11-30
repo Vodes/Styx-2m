@@ -7,14 +7,12 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.NoAccounts
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dokar.sonner.TextToastAction
 import com.dokar.sonner.Toast
@@ -81,14 +79,14 @@ class MainOverview : Screen {
         }
 
         val sm = nav.rememberNavigatorScreenModel("main-vm") { MainDataViewModel() }
-        val isLoading by sm.isLoadingStateFlow.collectAsState()
-        val loadingState by sm.loadingStateFlow.collectAsState()
 
         val sizes = LocalLayoutSize.current
         val useRail = sizes.isWide
         val useFloatingBottomNav = !useRail && Platform.current == Platform.IOS
-        val defaultTab = if (settings["favs-startup", false]) Tabs.favsTab else Tabs.seriesTab
-        settings["episode-list-index"] = 0
+        val defaultTab = remember { if (settings["favs-startup", false]) Tabs.favsTab else Tabs.seriesTab }
+        LaunchedEffect(Unit) {
+            settings["episode-list-index"] = 0
+        }
         TabNavigator(defaultTab) {
             MainScaffold(
                 Modifier.fillMaxSize(),
@@ -99,15 +97,7 @@ class MainOverview : Screen {
                     nav.push(AboutView())
                 },
                 actions = {
-                    if (isLoading) {
-                        Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                            LinearProgressIndicator(
-                                trackColor = MaterialTheme.colorScheme.surfaceColorAtElevation(18.dp),
-                                gapSize = 0.dp,
-                                modifier = Modifier.requiredWidthIn(20.dp, 40.dp)
-                            )
-                        }
-                    }
+                    OverviewLoadingIndicator(sm = sm, minWidth = 20.dp, maxWidth = 40.dp)
                     if (overviewSm.isOffline == true) {
                         IconButtonWithTooltip(Icons.Filled.CloudOff, ServerStatus.getLastKnownText()) {}
                     }
@@ -259,6 +249,20 @@ fun RailNavItem(tab: Tab) {
             indicatorColor = MaterialTheme.colorScheme.primary
         )
     )
+}
+
+@Composable
+internal fun OverviewLoadingIndicator(sm: MainDataViewModel, minWidth: Dp, maxWidth: Dp) {
+    val isLoading by sm.isLoadingStateFlow.collectAsState()
+    if (isLoading) {
+        Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+            LinearProgressIndicator(
+                trackColor = MaterialTheme.colorScheme.surfaceColorAtElevation(18.dp),
+                gapSize = 0.dp,
+                modifier = Modifier.requiredWidthIn(minWidth, maxWidth)
+            )
+        }
+    }
 }
 
 class MobileOverviewModel : OverviewViewModel()

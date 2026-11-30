@@ -4,12 +4,11 @@ import moe.styx.common.compose.viewmodels.MainDataViewModelStorage
 import moe.styx.common.compose.viewmodels.MediaStorage
 import moe.styx.common.data.MediaEntry
 import moe.styx.common.data.MediaWatched
-import moe.styx.common.extension.eqI
 import moe.styx.common.extension.toBoolean
 import moe.styx.styx2m.misc.getProgress
 
 internal fun MainDataViewModelStorage.findWatchedEntry(entry: MediaEntry): MediaWatched? {
-    return watchedList.find { it.entryID eqI entry.GUID }
+    return watchedByEntryId[entry.GUID.lowercase()]
 }
 
 internal fun MainDataViewModelStorage.progressFor(entry: MediaEntry): Long {
@@ -17,7 +16,8 @@ internal fun MainDataViewModelStorage.progressFor(entry: MediaEntry): Long {
 }
 
 internal fun MainDataViewModelStorage.unwatchedCount(mediaStorage: MediaStorage): Int {
-    return mediaStorage.entries.count { (findWatchedEntry(it)?.maxProgress ?: 0F) < 85F }
+    val watchedMap = watchedByEntryId
+    return mediaStorage.entries.count { (watchedMap[it.GUID.lowercase()]?.maxProgress ?: 0F) < 85F }
 }
 
 internal fun MainDataViewModelStorage.entryToPlay(mediaStorage: MediaStorage): MediaEntry? {
@@ -29,16 +29,25 @@ internal fun MainDataViewModelStorage.entryToPlay(mediaStorage: MediaStorage): M
         return mediaStorage.entries.first()
     }
 
-    val mapped = mediaStorage.entries.map { it to findWatchedEntry(it) }
-    val sortedByNumber = mapped.sortedBy { it.first.entryNumber.toDoubleOrNull() ?: 0.0 }
-    val lastWatched = sortedByNumber.lastOrNull { it.second != null }
+    val watchedMap = watchedByEntryId
+    val sortedByNumber = mediaStorage.entries
+        .map { entry ->
+            Triple(
+                entry,
+                entry.entryNumber.toDoubleOrNull() ?: 0.0,
+                watchedMap[entry.GUID.lowercase()]
+            )
+        }
+        .sortedBy { it.second }
+    val lastWatched = sortedByNumber.lastOrNull { it.third != null }
 
-    if (lastWatched != null && (lastWatched.second?.maxProgress ?: 0F) < 85F) {
+    if (lastWatched != null && (lastWatched.third?.maxProgress ?: 0F) < 85F) {
         return lastWatched.first
     }
 
-    val nextUnwatched = sortedByNumber.firstOrNull { (entry, watched) ->
-        watched == null && (entry.entryNumber.toDoubleOrNull() ?: 0.0) > (lastWatched?.first?.entryNumber?.toDoubleOrNull() ?: 0.0)
+    val lastWatchedNum = lastWatched?.second ?: 0.0
+    val nextUnwatched = sortedByNumber.firstOrNull { (_, num, watched) ->
+        watched == null && num > lastWatchedNum
     }
     if (nextUnwatched != null) {
         return nextUnwatched.first

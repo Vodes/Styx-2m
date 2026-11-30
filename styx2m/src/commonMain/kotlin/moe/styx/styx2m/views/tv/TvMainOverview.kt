@@ -1,17 +1,15 @@
 package moe.styx.styx2m.views.tv
 
 import Styx2m.styx2m.BuildConfig
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.NoAccounts
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -34,6 +32,7 @@ import moe.styx.common.compose.viewmodels.MainDataViewModel
 import moe.styx.styx2m.misc.pushMediaView
 import moe.styx.styx2m.views.AboutView
 import moe.styx.styx2m.views.MobileOverviewModel
+import moe.styx.styx2m.views.OverviewLoadingIndicator
 import moe.styx.styx2m.views.SideNavRail
 import moe.styx.styx2m.views.misc.LoginView
 import moe.styx.styx2m.views.misc.OutdatedView
@@ -72,9 +71,10 @@ class TvAnimeOverview : Screen {
         }
 
         val sm = nav.rememberNavigatorScreenModel("main-vm") { MainDataViewModel() }
-        val isLoading by sm.isLoadingStateFlow.collectAsState()
-        val defaultTab = if (settings["favs-startup", true]) Tabs.favsTab else Tabs.seriesTab
-        settings["episode-list-index"] = 0
+        val defaultTab = remember { if (settings["favs-startup", true]) Tabs.favsTab else Tabs.seriesTab }
+        LaunchedEffect(Unit) {
+            settings["episode-list-index"] = 0
+        }
 
         TabNavigator(defaultTab) {
             MainScaffold(
@@ -84,15 +84,7 @@ class TvAnimeOverview : Screen {
                 addAnimatedTitleBackground = true,
                 titleClickable = { nav.push(AboutView()) },
                 actions = {
-                    if (isLoading) {
-                        Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                            LinearProgressIndicator(
-                                trackColor = MaterialTheme.colorScheme.surfaceColorAtElevation(18.dp),
-                                gapSize = 0.dp,
-                                modifier = Modifier.requiredWidthIn(26.dp, 60.dp)
-                            )
-                        }
-                    }
+                    OverviewLoadingIndicator(sm = sm, minWidth = 26.dp, maxWidth = 60.dp)
                     if (overviewSm.isOffline == true) {
                         IconButtonWithTooltip(Icons.Filled.CloudOff, ServerStatus.getLastKnownText()) {}
                     }
