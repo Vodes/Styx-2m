@@ -27,10 +27,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import moe.styx.common.compose.components.darkScheme
 import moe.styx.styx2m.components.player.SegmentedSeekBar
-import moe.styx.styx2m.components.player.activeChapterAt
 import moe.styx.styx2m.misc.Chapter
 import moe.styx.styx2m.misc.handleDPadKeyEvents
 import moe.styx.styx2m.misc.secondsDurationString
+import moe.styx.styx2m.player.activeChapterAt
 
 @Composable
 internal fun TvSeekPreviewOverlay(
@@ -95,7 +95,7 @@ internal fun TvPlayerSeekBar(
     val displayPosition = previewPosition ?: progress
     val displayDelta = displayPosition - progress
     val remainingSeconds = (duration - displayPosition).coerceAtLeast(0L)
-    val activeChapter = activeChapterAt(chapters, displayPosition)
+    val activeChapter = chapters.activeChapterAt(displayPosition)
 
     val trackHeight by animateDpAsState(
         targetValue = if (visuallyFocused) 6.dp else 4.dp,

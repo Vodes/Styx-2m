@@ -3,6 +3,7 @@ package moe.styx.styx2m.player.tv
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -12,6 +13,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -23,6 +25,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -32,10 +35,77 @@ import kotlinx.coroutines.delay
 import moe.styx.common.compose.components.AppShapes
 import moe.styx.common.compose.components.darkScheme
 import moe.styx.common.compose.extensions.clickableNoIndicator
-import moe.styx.common.extension.containsAny
+import moe.styx.styx2m.components.player.SpecialChapterBadge
 import moe.styx.styx2m.misc.Chapter
 import moe.styx.styx2m.misc.handleDPadKeyEvents
 import moe.styx.styx2m.misc.secondsDurationString
+import moe.styx.styx2m.player.activeChapterIndexAt
+import moe.styx.styx2m.player.isIntroOrOutroChapter
+
+@Composable
+internal fun TvModalOverlayScaffold(
+    icon: ImageVector,
+    title: String,
+    closeContentDescription: String,
+    onDismiss: () -> Unit,
+    surfaceModifier: Modifier = Modifier.fillMaxWidth(0.50f),
+    contentSpacing: androidx.compose.ui.unit.Dp = 8.dp,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.72f))
+            .onPreviewKeyEvent {
+                if (it.type == KeyEventType.KeyUp && (it.key == Key.Back || it.key == Key.Escape)) {
+                    onDismiss()
+                    true
+                } else {
+                    false
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = surfaceModifier,
+            shape = AppShapes.extraLarge,
+            color = darkScheme.surfaceContainerLow,
+            tonalElevation = 4.dp
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(contentSpacing)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(icon, contentDescription = null, tint = darkScheme.primary, modifier = Modifier.size(20.dp))
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = darkScheme.onSurface
+                        )
+                    }
+                    TvPlayerCompactButton(
+                        icon = Icons.Default.Close,
+                        contentDescription = closeContentDescription,
+                        onClick = onDismiss
+                    )
+                }
+
+                HorizontalDivider(color = darkScheme.outlineVariant.copy(alpha = 0.4f))
+                content()
+            }
+        }
+    }
+}
 
 @Composable
 internal fun TvHudActionButton(
@@ -181,16 +251,17 @@ internal fun TvChaptersStrip(
     onSelectChapter: (Chapter) -> Unit,
     onMoveUp: () -> Unit,
     onFocused: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    previewFocusedIndex: Int? = null
 ) {
     val activeIndex = remember(chapters, currentPositionSeconds) {
-        chapters.indexOfLast { it.time <= currentPositionSeconds + 0.5f }.coerceAtLeast(0)
+        chapters.activeChapterIndexAt(currentPositionSeconds).coerceAtLeast(0)
     }
     val focusRequesters = remember(chapters.size) { List(chapters.size) { FocusRequester() } }
     val listState = rememberLazyListState()
 
-    LaunchedEffect(chapters.size) {
-        if (chapters.isNotEmpty()) {
+    LaunchedEffect(chapters.size, previewFocusedIndex) {
+        if (previewFocusedIndex == null && chapters.isNotEmpty()) {
             val target = activeIndex.coerceIn(0, chapters.lastIndex)
             listState.scrollToItem(target)
             delay(48)
@@ -233,6 +304,7 @@ internal fun TvChaptersStrip(
                     chapter = chapter,
                     fallbackTitle = "Chapter ${index + 1}",
                     isCurrent = isCurrent,
+                    previewFocused = previewFocusedIndex == index,
                     focusRequester = focusRequesters[index],
                     onMoveUp = onMoveUp,
                     onMoveLeft = if (index > 0) {
@@ -254,6 +326,7 @@ private fun TvChapterCard(
     chapter: Chapter,
     fallbackTitle: String,
     isCurrent: Boolean,
+    previewFocused: Boolean = false,
     focusRequester: FocusRequester,
     onMoveUp: () -> Unit,
     onMoveLeft: (() -> Unit)?,
@@ -263,16 +336,16 @@ private fun TvChapterCard(
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
-    val isSpecial = chapter.title.containsAny("op", "opening", "intro", "ed", "ending", "credits", "outro")
+    val visuallyFocused = isFocused || previewFocused
 
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.03f else 1.0f,
+        targetValue = if (visuallyFocused) 1.03f else 1.0f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
         label = "tvChapterScale"
     )
     val bgColor by animateColorAsState(
         targetValue = when {
-            isFocused -> darkScheme.primaryContainer.copy(alpha = 0.26f)
+            visuallyFocused -> darkScheme.primaryContainer.copy(alpha = 0.26f)
             isCurrent -> darkScheme.surfaceContainerHigh.copy(alpha = 0.85f)
             else -> darkScheme.surfaceContainerLow.copy(alpha = 0.78f)
         },
@@ -281,7 +354,7 @@ private fun TvChapterCard(
     )
     val borderColor by animateColorAsState(
         targetValue = when {
-            isFocused -> darkScheme.primary
+            visuallyFocused -> darkScheme.primary
             isCurrent -> darkScheme.primary.copy(alpha = 0.45f)
             else -> darkScheme.outlineVariant.copy(alpha = 0.28f)
         },
@@ -311,7 +384,7 @@ private fun TvChapterCard(
             .clickableNoIndicator(onClick = onClick),
         shape = AppShapes.large,
         color = bgColor,
-        border = BorderStroke(if (isFocused) 1.5.dp else 1.dp, borderColor)
+        border = BorderStroke(if (visuallyFocused) 1.5.dp else 1.dp, borderColor)
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -327,28 +400,19 @@ private fun TvChapterCard(
                     style = TextStyle(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (isFocused || isCurrent) darkScheme.primary else darkScheme.onSurfaceVariant,
+                        color = if (visuallyFocused || isCurrent) darkScheme.primary else darkScheme.onSurfaceVariant,
                         fontFeatureSettings = "tnum"
                     )
                 )
-                if (isSpecial) {
-                    Surface(
-                        color = darkScheme.secondary.copy(alpha = 0.22f),
-                        shape = AppShapes.small
-                    ) {
-                        Text(
-                            text = "OP/ED",
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                            style = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = darkScheme.secondary)
-                        )
-                    }
+                if (chapter.title.isIntroOrOutroChapter()) {
+                    SpecialChapterBadge(compact = true)
                 }
             }
             Text(
                 text = chapter.title.ifBlank { fallbackTitle },
                 style = MaterialTheme.typography.bodySmall,
-                fontWeight = if (isFocused || isCurrent) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (isFocused) Color.White else darkScheme.onSurface,
+                fontWeight = if (visuallyFocused || isCurrent) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (visuallyFocused) Color.White else darkScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

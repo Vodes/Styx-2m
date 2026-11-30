@@ -3,6 +3,7 @@ package moe.styx.styx2m.player.touch
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
@@ -17,72 +18,37 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import moe.styx.common.compose.components.AppShapes
 import moe.styx.common.compose.components.darkScheme
-import moe.styx.common.extension.containsAny
+import moe.styx.styx2m.components.player.SpecialChapterBadge
 import moe.styx.styx2m.misc.Chapter
 import moe.styx.styx2m.misc.secondsDurationString
-import moe.styx.styx2m.player.PlayerBackendCapabilities
-import moe.styx.styx2m.player.PlayerTrack
-import moe.styx.styx2m.player.PlayerTrackType
-import moe.styx.styx2m.player.VideoAspectMode
+import moe.styx.styx2m.player.*
 import kotlin.math.abs
 
-private val PlaybackSpeedOptions = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
-
-fun PlayerTrack.displayTitle(): String {
-    val lang = language?.takeIf { it.isNotBlank() }?.let(::formatLanguageLabel)
-    val label = title?.trim()?.takeIf { it.isNotBlank() }
-    return when {
-        lang != null && label != null -> {
-            if (label.contains(lang, ignoreCase = true)) label else "$lang · $label"
-        }
-
-        lang != null -> lang
-        label != null -> label
-        else -> "Track #$id"
-    }
-}
-
-fun PlayerTrack.displayMetadata(): String? {
-    val parts = buildList {
-        codec?.takeIf { it.isNotBlank() }?.let { add(it.uppercase()) }
-        if (type == PlayerTrackType.AUDIO && channels != null && channels > 0) {
-            add(
-                when (channels) {
-                    1 -> "Mono"
-                    2 -> "2.0"
-                    6 -> "5.1"
-                    8 -> "7.1"
-                    else -> "${channels}ch"
-                }
-            )
-        }
-        if (isForced) add("Forced")
-        if (isDefault) add("Default")
-    }
-    return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
-}
-
-private fun formatLanguageLabel(raw: String): String {
-    return when (raw.lowercase()) {
-        "en", "eng" -> "English"
-        "ja", "jpn" -> "Japanese"
-        "de", "deu", "ger" -> "German"
-        "fr", "fra", "fre" -> "French"
-        "es", "spa" -> "Spanish"
-        "it", "ita" -> "Italian"
-        "pt", "por" -> "Portuguese"
-        "ru", "rus" -> "Russian"
-        "ko", "kor" -> "Korean"
-        "zh", "zho", "chi" -> "Chinese"
-        "und" -> "Unknown"
-        else -> raw.replaceFirstChar { it.uppercase() }
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StyxPlayerModalSheet(
+    maxWidth: Dp,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        sheetMaxWidth = maxWidth,
+        containerColor = darkScheme.surfaceContainerLow,
+        contentColor = darkScheme.onSurface,
+        shape = AppShapes.extraLarge,
+        dragHandle = { CompactSheetDragHandle() }
+    ) {
+        content()
+    }
+}
+
 @Composable
 fun AudioSubtitlesModalSheet(
     audioTracks: List<PlayerTrack>,
@@ -91,16 +57,7 @@ fun AudioSubtitlesModalSheet(
     onSelectSubtitle: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        sheetMaxWidth = 540.dp,
-        containerColor = darkScheme.surfaceContainerLow,
-        contentColor = darkScheme.onSurface,
-        shape = AppShapes.extraLarge,
-        dragHandle = { CompactSheetDragHandle() }
-    ) {
+    StyxPlayerModalSheet(maxWidth = 540.dp, onDismiss = onDismiss) {
         AudioSubtitlesSheetContent(
             audioTracks = audioTracks,
             subtitleTracks = subtitleTracks,
@@ -159,14 +116,7 @@ fun AudioSubtitlesSheetContent(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            items(audioTracks, key = { "audio-${it.id}" }) { track ->
-                                TrackSheetRow(
-                                    title = track.displayTitle(),
-                                    subtitle = track.displayMetadata(),
-                                    selected = track.isSelected,
-                                    onClick = { if (!track.isSelected) onSelectAudio(track.id) }
-                                )
-                            }
+                            audioTrackItems(audioTracks, onSelectAudio)
                         }
                     }
 
@@ -185,23 +135,7 @@ fun AudioSubtitlesSheetContent(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            item(key = "sub-off") {
-                                TrackSheetRow(
-                                    title = "Off",
-                                    subtitle = null,
-                                    selected = subtitleDisabled,
-                                    leadingIcon = Icons.Default.SubtitlesOff,
-                                    onClick = { if (!subtitleDisabled) onSelectSubtitle(-1) }
-                                )
-                            }
-                            items(subtitleTracks, key = { "sub-${it.id}" }) { track ->
-                                TrackSheetRow(
-                                    title = track.displayTitle(),
-                                    subtitle = track.displayMetadata(),
-                                    selected = track.isSelected,
-                                    onClick = { if (!track.isSelected) onSelectSubtitle(track.id) }
-                                )
-                            }
+                            subtitleTrackItems(subtitleTracks, subtitleDisabled, onSelectSubtitle)
                         }
                     }
                 }
@@ -235,37 +169,52 @@ fun AudioSubtitlesSheetContent(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         if (selectedTab == 0 && audioTracks.isNotEmpty()) {
-                            items(audioTracks, key = { "audio-${it.id}" }) { track ->
-                                TrackSheetRow(
-                                    title = track.displayTitle(),
-                                    subtitle = track.displayMetadata(),
-                                    selected = track.isSelected,
-                                    onClick = { if (!track.isSelected) onSelectAudio(track.id) }
-                                )
-                            }
+                            audioTrackItems(audioTracks, onSelectAudio)
                         } else {
-                            item(key = "sub-off") {
-                                TrackSheetRow(
-                                    title = "Off",
-                                    subtitle = null,
-                                    selected = subtitleDisabled,
-                                    leadingIcon = Icons.Default.SubtitlesOff,
-                                    onClick = { if (!subtitleDisabled) onSelectSubtitle(-1) }
-                                )
-                            }
-                            items(subtitleTracks, key = { "sub-${it.id}" }) { track ->
-                                TrackSheetRow(
-                                    title = track.displayTitle(),
-                                    subtitle = track.displayMetadata(),
-                                    selected = track.isSelected,
-                                    onClick = { if (!track.isSelected) onSelectSubtitle(track.id) }
-                                )
-                            }
+                            subtitleTrackItems(subtitleTracks, subtitleDisabled, onSelectSubtitle)
                         }
                     }
                 }
             }
         }
+    }
+}
+
+private fun LazyListScope.audioTrackItems(
+    audioTracks: List<PlayerTrack>,
+    onSelectAudio: (Int) -> Unit
+) {
+    items(audioTracks, key = { "audio-${it.id}" }) { track ->
+        TrackSheetRow(
+            title = track.displayTitle(),
+            subtitle = track.displayMetadata(),
+            selected = track.isSelected,
+            onClick = { if (!track.isSelected) onSelectAudio(track.id) }
+        )
+    }
+}
+
+private fun LazyListScope.subtitleTrackItems(
+    subtitleTracks: List<PlayerTrack>,
+    subtitleDisabled: Boolean,
+    onSelectSubtitle: (Int) -> Unit
+) {
+    item(key = "sub-off") {
+        TrackSheetRow(
+            title = "Off",
+            subtitle = null,
+            selected = subtitleDisabled,
+            leadingIcon = Icons.Default.SubtitlesOff,
+            onClick = { if (!subtitleDisabled) onSelectSubtitle(-1) }
+        )
+    }
+    items(subtitleTracks, key = { "sub-${it.id}" }) { track ->
+        TrackSheetRow(
+            title = track.displayTitle(),
+            subtitle = track.displayMetadata(),
+            selected = track.isSelected,
+            onClick = { if (!track.isSelected) onSelectSubtitle(track.id) }
+        )
     }
 }
 
@@ -342,7 +291,6 @@ private fun TrackSheetRow(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlaybackSettingsModalSheet(
     capabilities: PlayerBackendCapabilities,
@@ -356,16 +304,7 @@ fun PlaybackSettingsModalSheet(
     onSubtitleDelayChange: (Long) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        sheetMaxWidth = 520.dp,
-        containerColor = darkScheme.surfaceContainerLow,
-        contentColor = darkScheme.onSurface,
-        shape = AppShapes.extraLarge,
-        dragHandle = { CompactSheetDragHandle() }
-    ) {
+    StyxPlayerModalSheet(maxWidth = 520.dp, onDismiss = onDismiss) {
         PlaybackSettingsSheetContent(
             capabilities = capabilities,
             performanceOverlayEnabled = performanceOverlayEnabled,
@@ -465,11 +404,10 @@ fun PlaybackSettingsSheetContent(
                     ) {
                         PlaybackSpeedOptions.forEach { option ->
                             val selected = abs(playbackSpeed - option) < 0.01f
-                            val label = if (option == 1.0f) "1×" else "${option}×".replace(".0×", "×")
                             FilterChip(
                                 selected = selected,
                                 onClick = { onPlaybackSpeedChange(option) },
-                                label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                                label = { Text(formatPlaybackSpeed(option), style = MaterialTheme.typography.labelMedium) },
                                 colors = styxFilterChipColors()
                             )
                         }
@@ -508,7 +446,7 @@ fun PlaybackSettingsSheetContent(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         FilledTonalIconButton(
-                            onClick = { onSubtitleDelayChange(subtitleDelayMs - 100L) },
+                            onClick = { onSubtitleDelayChange(subtitleDelayMs - SUBTITLE_DELAY_STEP_MS) },
                             modifier = Modifier.size(30.dp),
                             colors = IconButtonDefaults.filledTonalIconButtonColors(
                                 containerColor = darkScheme.surfaceContainerHigh,
@@ -524,16 +462,15 @@ fun PlaybackSettingsSheetContent(
                             color = darkScheme.surfaceContainerHigh,
                             shape = AppShapes.medium
                         ) {
-                            val formatted = if (subtitleDelayMs >= 0) "+${subtitleDelayMs}ms" else "${subtitleDelayMs}ms"
                             Text(
-                                text = formatted,
+                                text = formatSubtitleDelay(subtitleDelayMs),
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (subtitleDelayMs != 0L) darkScheme.primary else darkScheme.onSurface
                             )
                         }
                         FilledTonalIconButton(
-                            onClick = { onSubtitleDelayChange(subtitleDelayMs + 100L) },
+                            onClick = { onSubtitleDelayChange(subtitleDelayMs + SUBTITLE_DELAY_STEP_MS) },
                             modifier = Modifier.size(30.dp),
                             colors = IconButtonDefaults.filledTonalIconButtonColors(
                                 containerColor = darkScheme.surfaceContainerHigh,
@@ -549,7 +486,6 @@ fun PlaybackSettingsSheetContent(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChaptersModalSheet(
     chapters: List<Chapter>,
@@ -557,16 +493,7 @@ fun ChaptersModalSheet(
     onSelectChapter: (Chapter) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        sheetMaxWidth = 520.dp,
-        containerColor = darkScheme.surfaceContainerLow,
-        contentColor = darkScheme.onSurface,
-        shape = AppShapes.extraLarge,
-        dragHandle = { CompactSheetDragHandle() }
-    ) {
+    StyxPlayerModalSheet(maxWidth = 520.dp, onDismiss = onDismiss) {
         ChaptersSheetContent(
             chapters = chapters,
             currentPositionSeconds = currentPositionSeconds,
@@ -587,11 +514,9 @@ fun ChaptersSheetContent(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val sorted = remember(chapters) {
-        chapters.filter { !it.time.isNaN() && !it.time.isInfinite() && it.time >= 0f }.sortedBy { it.time }
-    }
+    val sorted = remember(chapters) { chapters.normalizedSorted() }
     val activeIndex = remember(sorted, currentPositionSeconds) {
-        sorted.indexOfLast { it.time <= currentPositionSeconds + 0.5f }.coerceAtLeast(0)
+        sorted.activeChapterIndexAt(currentPositionSeconds)
     }
 
     Column(
@@ -616,7 +541,6 @@ fun ChaptersSheetContent(
         ) {
             itemsIndexed(sorted) { index, chapter ->
                 val isActive = index == activeIndex
-                val isSpecial = chapter.title.containsAny("op", "opening", "intro", "ed", "ending", "credits", "outro")
                 val rowBg = if (isActive) darkScheme.primary.copy(alpha = 0.14f) else Color.Transparent
 
                 Row(
@@ -644,18 +568,8 @@ fun ChaptersSheetContent(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (isSpecial) {
-                        Surface(
-                            color = darkScheme.secondary.copy(alpha = 0.22f),
-                            shape = AppShapes.small
-                        ) {
-                            Text(
-                                text = "OP/ED",
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = darkScheme.secondary
-                            )
-                        }
+                    if (chapter.title.isIntroOrOutroChapter()) {
+                        SpecialChapterBadge()
                     }
                     if (isActive) {
                         Icon(

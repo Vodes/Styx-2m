@@ -136,12 +136,7 @@ class PlayerView(
             onPlay = { mediaPlayer.setPlaying(true) },
             onPause = { mediaPlayer.setPlaying(false) },
             onSeekTo = { position ->
-                val clamped = if (playerState.fileLength > 0L) {
-                    position.coerceIn(0L, (playerState.fileLength - 1L).coerceAtLeast(0L))
-                } else {
-                    position.coerceAtLeast(0L)
-                }
-                mediaPlayer.seek(clamped)
+                mediaPlayer.seek(clampSeekPosition(position, mediaPlayer.fileLength.value))
             },
             onNext = { next?.let { mediaPlayer.playEntry(it, scope) } },
             onPrevious = { prev?.let { mediaPlayer.playEntry(it, scope) } }

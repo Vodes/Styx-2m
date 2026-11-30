@@ -14,10 +14,7 @@ import moe.styx.common.compose.settings
 import moe.styx.common.compose.viewmodels.MediaStorage
 import moe.styx.common.data.MediaEntry
 import moe.styx.common.extension.toBoolean
-import moe.styx.styx2m.components.player.activeChapterAt
-import moe.styx.styx2m.misc.secondsDurationString
 import moe.styx.styx2m.player.*
-import kotlin.math.abs
 import kotlin.math.roundToLong
 
 private enum class ActiveTouchSheet {
@@ -48,13 +45,7 @@ internal fun TouchPlayerContent(
     val aspectMode by mediaPlayer.aspectMode.collectAsState()
     val subtitleDelayMs by mediaPlayer.subtitleDelayMs.collectAsState()
 
-    val audioTracks = remember(playerState.trackList) {
-        playerState.trackList.filter { it.type == PlayerTrackType.AUDIO }
-    }
-    val subtitleTracks = remember(playerState.trackList) {
-        playerState.trackList.filter { it.type == PlayerTrackType.SUBTITLE }
-    }
-    val hasTracks = audioTracks.isNotEmpty() || subtitleTracks.isNotEmpty()
+    val trackGroups = rememberPlayerTrackGroups(playerState.trackList)
 
     var controlsVisible by rememberSaveable { mutableStateOf(true) }
     var controlsInteractionTick by remember { mutableIntStateOf(0) }
@@ -64,7 +55,7 @@ internal fun TouchPlayerContent(
     var activeSheet by remember { mutableStateOf(ActiveTouchSheet.NONE) }
     var showRemainingTime by rememberSaveable { mutableStateOf(true) }
     var performanceOverlayEnabled by rememberSaveable {
-        mutableStateOf(settings["player-performance-overlay", false])
+        mutableStateOf(settings[PLAYER_PERFORMANCE_OVERLAY_KEY, false])
     }
 
     var scrubSeconds by remember { mutableStateOf<Long?>(null) }
@@ -77,43 +68,22 @@ internal fun TouchPlayerContent(
     var accumulatedSeekDelta by remember { mutableLongStateOf(0L) }
 
     var swipeIndicator by remember { mutableStateOf<SwipeIndicatorState?>(null) }
-    var swipeStartValue by remember { mutableFloatStateOf(0.5f) }
     var swipeCurrentValue by remember { mutableFloatStateOf(0.5f) }
 
     var horizontalSeek by remember { mutableStateOf<HorizontalSeekState?>(null) }
     var horizontalSeekStartSeconds by remember { mutableLongStateOf(0L) }
     var horizontalSeekFraction by remember { mutableFloatStateOf(0f) }
 
-    var clockTick by remember { mutableIntStateOf(0) }
-
     fun bumpControlsTimer() {
         controlsInteractionTick += 1
     }
 
-    fun clampSeek(target: Long): Long {
-        val duration = mediaPlayer.fileLength.value
-        if (duration <= 0L) return target.coerceAtLeast(0L)
-        return target.coerceIn(0L, (duration - 1L).coerceAtLeast(0L))
-    }
+    fun clampSeek(target: Long): Long = clampSeekPosition(target, mediaPlayer.fileLength.value)
 
-    // Keep clock & finish time fresh while HUD is visible.
-    LaunchedEffect(controlsVisible) {
-        while (controlsVisible) {
-            clockTick += 1
-            delay(15_000L)
-        }
-    }
-
-    // Only poll backend diagnostics while the overlay is enabled AND currently visible with the HUD.
-    val shouldPollDiagnostics = performanceOverlayEnabled && controlsVisible && !isLocked
-    LaunchedEffect(shouldPollDiagnostics) {
-        mediaPlayer.setDiagnosticsEnabled(shouldPollDiagnostics)
-    }
-    DisposableEffect(Unit) {
-        onDispose {
-            mediaPlayer.setDiagnosticsEnabled(false)
-        }
-    }
+    PlayerDiagnosticsPollingEffect(
+        mediaPlayer = mediaPlayer,
+        enabled = performanceOverlayEnabled && controlsVisible && !isLocked
+    )
 
     // Auto-hide HUD after timeout unless scrubbing or a sheet is open.
     LaunchedEffect(controlsVisible, controlsInteractionTick, activeSheet, scrubSeconds, horizontalSeek, isLocked) {
@@ -146,7 +116,7 @@ internal fun TouchPlayerContent(
         playerState.mediaTitle,
         playerState.fileLength
     ) {
-        buildTouchHeaderLabels(
+        buildPlayerHeaderLabels(
             mediaName = mediaStorage.media.name,
             isSeries = mediaStorage.media.isSeries.toBoolean(),
             entry = currentEntry,
@@ -157,10 +127,11 @@ internal fun TouchPlayerContent(
 
     val effectivePos = horizontalSeek?.targetSeconds ?: scrubSeconds ?: playerState.progress
     val remainingSeconds = (playerState.fileLength - effectivePos).coerceAtLeast(0L)
-    val currentClock = remember(clockTick, controlsVisible) { currentClockTimeString(0L) }
-    val finishClock = remember(clockTick, controlsVisible, remainingSeconds, playerState.fileLength) {
-        if (playerState.fileLength > 0L) currentClockTimeString(remainingSeconds) else ""
-    }
+    val clockState = rememberPlayerClock(
+        active = controlsVisible,
+        remainingSeconds = remainingSeconds,
+        durationSeconds = playerState.fileLength
+    )
 
     Box(modifier = Modifier.fillMaxSize()) {
         Box(Modifier.zIndex(0f).fillMaxSize()) {
@@ -187,8 +158,7 @@ internal fun TouchPlayerContent(
                     },
                     onDoubleTapLeft = {
                         val step = -5L
-                        val target = clampSeek(mediaPlayer.progress.value + step)
-                        mediaPlayer.seek(target)
+                        mediaPlayer.seek(clampSeek(mediaPlayer.progress.value + step))
                         accumulatedSeekDelta = if (seekFeedbackDirection == -1) accumulatedSeekDelta + step else step
                         seekFeedbackDirection = -1
                         seekFeedback = SeekFeedbackState(deltaSeconds = accumulatedSeekDelta, isForward = false)
@@ -197,8 +167,7 @@ internal fun TouchPlayerContent(
                     },
                     onDoubleTapRight = {
                         val step = 10L
-                        val target = clampSeek(mediaPlayer.progress.value + step)
-                        mediaPlayer.seek(target)
+                        mediaPlayer.seek(clampSeek(mediaPlayer.progress.value + step))
                         accumulatedSeekDelta = if (seekFeedbackDirection == 1) accumulatedSeekDelta + step else step
                         seekFeedbackDirection = 1
                         seekFeedback = SeekFeedbackState(deltaSeconds = accumulatedSeekDelta, isForward = true)
@@ -223,7 +192,6 @@ internal fun TouchPlayerContent(
                             SwipeGestureType.BRIGHTNESS -> systemController.getBrightness()
                             SwipeGestureType.VOLUME -> systemController.getVolume()
                         }
-                        swipeStartValue = initial
                         swipeCurrentValue = initial
                         swipeIndicator = SwipeIndicatorState(type, initial)
                     },
@@ -246,7 +214,7 @@ internal fun TouchPlayerContent(
                         horizontalSeek = HorizontalSeekState(
                             targetSeconds = currentPos,
                             deltaSeconds = 0L,
-                            chapterTitle = activeChapterAt(mediaPlayer.chapters.value, currentPos)?.title
+                            chapterTitle = mediaPlayer.chapters.value.activeChapterAt(currentPos)?.title
                         )
                     },
                     onHorizontalSwipeDelta = { fractionDelta ->
@@ -260,7 +228,7 @@ internal fun TouchPlayerContent(
                         horizontalSeek = HorizontalSeekState(
                             targetSeconds = target,
                             deltaSeconds = target - horizontalSeekStartSeconds,
-                            chapterTitle = activeChapterAt(mediaPlayer.chapters.value, target)?.title
+                            chapterTitle = mediaPlayer.chapters.value.activeChapterAt(target)?.title
                         )
                     },
                     onHorizontalSwipeEnd = { cancelled ->
@@ -284,7 +252,7 @@ internal fun TouchPlayerContent(
                 durationSeconds = playerState.fileLength,
                 cacheEndSeconds = playerState.cacheEnd,
                 chapters = playerState.chapters,
-                hasTracks = hasTracks,
+                hasTracks = trackGroups.hasTracks,
                 hasPrevious = previousEntry != null,
                 hasNext = nextEntry != null,
                 controlsVisible = controlsVisible,
@@ -293,12 +261,10 @@ internal fun TouchPlayerContent(
                 isRotationLocked = isRotationLocked,
                 showPerformanceOverlay = performanceOverlayEnabled,
                 diagnostics = diagnostics,
-                hasActiveSettingsOverrides = abs(playbackSpeed - 1.0f) > 0.01f ||
-                        aspectMode != VideoAspectMode.FIT ||
-                        subtitleDelayMs != 0L,
+                hasActiveSettingsOverrides = hasActiveSettingsOverrides(playbackSpeed, aspectMode, subtitleDelayMs),
                 showRemainingTime = showRemainingTime,
-                currentClock = currentClock,
-                finishClock = finishClock,
+                currentClock = clockState.currentClock,
+                finishClock = clockState.finishClock,
                 scrubPositionSeconds = horizontalSeek?.targetSeconds ?: scrubSeconds,
                 isSpeedBoostActive = isSpeedBoostActive,
                 seekFeedback = seekFeedback,
@@ -333,8 +299,7 @@ internal fun TouchPlayerContent(
             },
             onPlayPause = {
                 bumpControlsTimer()
-                val shouldPlay = playbackStatus is PlaybackStatus.Paused || playbackStatus is PlaybackStatus.EOF
-                mediaPlayer.setPlaying(shouldPlay)
+                mediaPlayer.setPlaying(playbackStatus.isPausedOrEnded)
             },
             onPreviousEpisode = {
                 previousEntry?.let {
@@ -375,8 +340,8 @@ internal fun TouchPlayerContent(
     when (activeSheet) {
         ActiveTouchSheet.TRACKS -> {
             AudioSubtitlesModalSheet(
-                audioTracks = audioTracks,
-                subtitleTracks = subtitleTracks,
+                audioTracks = trackGroups.audioTracks,
+                subtitleTracks = trackGroups.subtitleTracks,
                 onSelectAudio = { mediaPlayer.setAudioTrack(it) },
                 onSelectSubtitle = { mediaPlayer.setSubtitleTrack(it) },
                 onDismiss = {
@@ -395,7 +360,7 @@ internal fun TouchPlayerContent(
                 subtitleDelayMs = subtitleDelayMs,
                 onPerformanceOverlayChange = { enabled ->
                     performanceOverlayEnabled = enabled
-                    settings["player-performance-overlay"] = enabled
+                    settings[PLAYER_PERFORMANCE_OVERLAY_KEY] = enabled
                 },
                 onPlaybackSpeedChange = { mediaPlayer.setPlaybackSpeed(it) },
                 onAspectModeChange = { mediaPlayer.setAspectMode(it) },
@@ -423,32 +388,4 @@ internal fun TouchPlayerContent(
 
         ActiveTouchSheet.NONE -> Unit
     }
-}
-
-private fun buildTouchHeaderLabels(
-    mediaName: String,
-    isSeries: Boolean,
-    entry: MediaEntry?,
-    embeddedTitle: String,
-    durationSeconds: Long
-): Pair<String, String?> {
-    val cleanEmbedded = embeddedTitle.trim().takeIf { it.isNotBlank() && !it.contains("?token") }
-    val primaryTitle = mediaName.ifBlank { cleanEmbedded ?: "Unknown" }
-
-    val subtitleParts = buildList {
-        if (isSeries && entry != null && entry.entryNumber.isNotBlank()) {
-            add("Ep ${entry.entryNumber}")
-        }
-        val entryTitle = entry?.nameEN?.takeIf { it.isNotBlank() }
-            ?: entry?.nameDE?.takeIf { it.isNotBlank() }
-            ?: cleanEmbedded?.takeIf { !it.equals(primaryTitle, ignoreCase = true) }
-        if (!entryTitle.isNullOrBlank()) {
-            add(entryTitle)
-        }
-        if (durationSeconds > 0L) {
-            add(durationSeconds.secondsDurationString())
-        }
-    }
-
-    return primaryTitle to subtitleParts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
 }

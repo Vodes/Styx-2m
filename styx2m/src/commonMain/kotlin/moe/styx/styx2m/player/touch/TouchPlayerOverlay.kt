@@ -22,7 +22,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -39,11 +38,11 @@ import moe.styx.common.compose.components.AppShapes
 import moe.styx.common.compose.components.darkScheme
 import moe.styx.styx2m.components.player.PlayerPerformanceOverlay
 import moe.styx.styx2m.components.player.SegmentedSeekBar
-import moe.styx.styx2m.components.player.activeChapterAt
+import moe.styx.styx2m.components.player.bottomPlayerScrimBrush
+import moe.styx.styx2m.components.player.topPlayerScrimBrush
 import moe.styx.styx2m.misc.Chapter
 import moe.styx.styx2m.misc.secondsDurationString
-import moe.styx.styx2m.player.PlaybackStatus
-import moe.styx.styx2m.player.PlayerDiagnostics
+import moe.styx.styx2m.player.*
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -145,15 +144,7 @@ fun TouchPlayerOverlay(
                         .fillMaxWidth()
                         .height(if (isCompactWidth) 112.dp else 104.dp)
                         .align(Alignment.TopCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0f to Color.Black.copy(alpha = 0.78f),
-                                    0.55f to Color.Black.copy(alpha = 0.36f),
-                                    1f to Color.Transparent
-                                )
-                            )
-                        )
+                        .background(topPlayerScrimBrush)
                 )
 
                 // Bottom gradient scrim
@@ -162,15 +153,7 @@ fun TouchPlayerOverlay(
                         .fillMaxWidth()
                         .height(140.dp)
                         .align(Alignment.BottomCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0f to Color.Transparent,
-                                    0.45f to Color.Black.copy(alpha = 0.42f),
-                                    1f to Color.Black.copy(alpha = 0.84f)
-                                )
-                            )
-                        )
+                        .background(bottomPlayerScrimBrush)
                 )
 
                 // Top Header Bar
@@ -564,8 +547,8 @@ private fun TouchCenterControls(
     modifier: Modifier = Modifier
 ) {
     val showEpisodeNav = hasPrevious || hasNext
-    val isLoading = playbackStatus is PlaybackStatus.Buffering || playbackStatus is PlaybackStatus.Seeking
-    val isPaused = playbackStatus is PlaybackStatus.Paused || playbackStatus is PlaybackStatus.EOF
+    val isLoading = playbackStatus.isLoading
+    val isPaused = playbackStatus.isPausedOrEnded
     val controlsEnabled = playbackStatus !is PlaybackStatus.Idle
     val secondaryColor = darkScheme.surfaceContainerLow.copy(alpha = 0.72f)
     val secondaryBorder = BorderStroke(1.dp, darkScheme.outlineVariant.copy(alpha = 0.28f))
@@ -730,7 +713,7 @@ private fun TouchBottomTimeline(
 ) {
     val displayedPosition = state.scrubPositionSeconds ?: state.progressSeconds
     val remainingSeconds = (state.durationSeconds - displayedPosition).coerceAtLeast(0L)
-    val activeChapter = activeChapterAt(state.chapters, displayedPosition)
+    val activeChapter = state.chapters.activeChapterAt(displayedPosition)
 
     Column(
         modifier = modifier.padding(

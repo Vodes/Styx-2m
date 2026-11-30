@@ -19,8 +19,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import moe.styx.common.compose.components.darkScheme
-import moe.styx.common.extension.containsAny
 import moe.styx.styx2m.misc.Chapter
+import moe.styx.styx2m.player.clampSeekPosition
+import moe.styx.styx2m.player.isIntroOrOutroChapter
+import moe.styx.styx2m.player.normalizedSorted
 
 data class SeekSegment(
     val title: String,
@@ -38,9 +40,7 @@ fun normalizeChapterSegments(
     }
 
     val safeDuration = durationSeconds.toFloat()
-    val validSorted = chapters
-        .filter { !it.time.isNaN() && !it.time.isInfinite() && it.time >= 0f && it.time < safeDuration }
-        .sortedBy { it.time }
+    val validSorted = chapters.normalizedSorted().filter { it.time < safeDuration }
 
     if (validSorted.isEmpty()) {
         return listOf(SeekSegment(title = "", startFraction = 0f, endFraction = 1f, isSpecial = false))
@@ -81,19 +81,6 @@ fun normalizeChapterSegments(
         )
     }.filter { it.endFraction > it.startFraction }
         .ifEmpty { listOf(SeekSegment(title = "", startFraction = 0f, endFraction = 1f, isSpecial = false)) }
-}
-
-fun activeChapterAt(chapters: List<Chapter>, positionSeconds: Long): Chapter? {
-    if (chapters.isEmpty()) return null
-    val sorted = chapters
-        .filter { !it.time.isNaN() && !it.time.isInfinite() && it.time >= 0f }
-        .sortedBy { it.time }
-    return sorted.lastOrNull { it.time <= positionSeconds + 0.5f } ?: sorted.firstOrNull()
-}
-
-private fun String.isIntroOrOutroChapter(): Boolean {
-    if (isBlank()) return false
-    return containsAny("op", "opening", "intro", "ed", "ending", "credits", "outro")
 }
 
 @Composable
@@ -157,7 +144,7 @@ fun SegmentedSeekBar(
     fun xToSeconds(x: Float): Long {
         if (latestDuration <= 0L) return 0L
         val fraction = (x / widthPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
-        return (fraction * latestDuration).toLong().coerceIn(0L, (latestDuration - 1L).coerceAtLeast(0L))
+        return clampSeekPosition((fraction * latestDuration).toLong(), latestDuration)
     }
 
     val gestureModifier = if (interactive && safeDuration > 0L) {
@@ -186,7 +173,7 @@ fun SegmentedSeekBar(
                         latestOnScrubChange(target)
                     },
                     onDragEnd = {
-                        val finalTarget = dragSeconds.toLong().coerceIn(0L, (latestDuration - 1L).coerceAtLeast(0L))
+                        val finalTarget = clampSeekPosition(dragSeconds.toLong(), latestDuration)
                         isDragging = false
                         latestOnScrubFinish(finalTarget)
                     },
