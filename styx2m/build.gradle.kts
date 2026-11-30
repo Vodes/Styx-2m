@@ -22,9 +22,9 @@ apply(from = rootProject.file("gradle/mpv-build.gradle.kts"))
 val mpvAarDependency: String by extra
 val mpvLibcxxDir: File by extra
 
-version = "0.3.0-rc2"
+version = "0.3.0-rc3"
 
-val appVersionCode = 18
+val appVersionCode = 19
 val iosMarketingVersion = project.version.toString().substringBefore('-')
 
 val dotEnv by lazy {
