@@ -7,11 +7,7 @@ import moe.styx.common.compose.AppContextImpl.appConfig
 import moe.styx.common.http.getHttpClient
 import moe.styx.common.util.Log
 import moe.styx.styx2m.views.settings.cleanupDownloadedUpdates
-import platform.Foundation.NSApplicationSupportDirectory
-import platform.Foundation.NSCachesDirectory
-import platform.Foundation.NSFileManager
-import platform.Foundation.NSSearchPathForDirectoriesInDomains
-import platform.Foundation.NSUserDomainMask
+import platform.Foundation.*
 
 fun setupIosApp() {
     getHttpClient("${BuildConfig.APP_NAME} (iOS) - ${BuildConfig.APP_VERSION}")

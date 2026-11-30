@@ -1,10 +1,10 @@
 package moe.styx.styx2m.views.settings
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.border
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -13,8 +13,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import moe.styx.common.compose.AppContextImpl.appConfig
-import moe.styx.common.compose.components.misc.ServerSelection
 import moe.styx.common.compose.components.AppShapes
+import moe.styx.common.compose.components.misc.ServerSelection
 import moe.styx.common.compose.threads.DownloadQueue
 import moe.styx.common.compose.utils.LocalIsTv
 import moe.styx.common.util.SYSTEMFILES

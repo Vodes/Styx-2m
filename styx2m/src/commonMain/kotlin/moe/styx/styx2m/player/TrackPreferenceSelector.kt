@@ -71,6 +71,7 @@ object TrackPreferenceSelector {
             when {
                 mediaPreferences?.preferGermanDub == true && selectedAudioTrack?.matchesAnyLanguage(germanLanguageCodes) == true ->
                     return tracks.firstForcedMatchingLanguage(germanLanguageCodes)
+
                 mediaPreferences?.preferEnglishDub == true && selectedAudioTrack?.matchesAnyLanguage(englishLanguageCodes) == true ->
                     return tracks.firstForcedMatchingLanguage(englishLanguageCodes)
             }

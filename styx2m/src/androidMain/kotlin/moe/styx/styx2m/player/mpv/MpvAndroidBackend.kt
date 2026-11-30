@@ -9,22 +9,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
-import com.edde746.mpv.EndFileReason
-import com.edde746.mpv.GlCapabilities
-import com.edde746.mpv.LogLevel
-import com.edde746.mpv.MpvEvent
-import com.edde746.mpv.MpvPlaceholderSurface
-import com.edde746.mpv.MpvPlayer
-import com.edde746.mpv.PropertyChange
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
+import com.edde746.mpv.*
+import kotlinx.coroutines.*
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -34,23 +20,8 @@ import moe.styx.common.json
 import moe.styx.common.util.Log
 import moe.styx.styx2m.misc.Track
 import moe.styx.styx2m.misc.toPlayerTrack
-import moe.styx.styx2m.player.AppDiagnostics
-import moe.styx.styx2m.player.AudioDiagnostics
-import moe.styx.styx2m.player.BufferDiagnostics
-import moe.styx.styx2m.player.ColorDiagnostics
-import moe.styx.styx2m.player.DisplayRefreshRateController
-import moe.styx.styx2m.player.HdrDiagnostics
-import moe.styx.styx2m.player.PerformanceDiagnostics
-import moe.styx.styx2m.player.PlaybackSource
-import moe.styx.styx2m.player.PlaybackStatus
-import moe.styx.styx2m.player.PlayerBackendCapabilities
-import moe.styx.styx2m.player.PlayerBackendId
-import moe.styx.styx2m.player.PlayerBackendSink
-import moe.styx.styx2m.player.PlayerBackendWithSurface
-import moe.styx.styx2m.player.PlayerDiagnostics
-import moe.styx.styx2m.player.VideoAspectMode
-import moe.styx.styx2m.player.VideoDiagnostics
-import java.util.Locale
+import moe.styx.styx2m.player.*
+import java.util.*
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 
@@ -75,18 +46,41 @@ class MpvAndroidBackend(
     private val operationQueue = MpvOperationQueue()
     private val initStarted = AtomicBoolean(false)
 
-    @Volatile private var disposing = false
-    @Volatile private var playerInitialized = false
-    @Volatile private var libWasLoaded = false
-    @Volatile private var isPaused = false
-    @Volatile private var playbackStatus: PlaybackStatus = PlaybackStatus.Idle
-    @Volatile private var pendingLoad: Pair<PlaybackSource, Long>? = null
-    @Volatile private var player: MpvPlayer? = null
-    @Volatile private var refreshRateController: DisplayRefreshRateController? = null
-    @Volatile private var latestVideoSurface: Surface? = null
-    @Volatile private var sourceLabel: String = "Stream"
-    @Volatile private var diagnosticsEnabled = false
-    @Volatile private var dualSurfaceActive = false
+    @Volatile
+    private var disposing = false
+
+    @Volatile
+    private var playerInitialized = false
+
+    @Volatile
+    private var libWasLoaded = false
+
+    @Volatile
+    private var isPaused = false
+
+    @Volatile
+    private var playbackStatus: PlaybackStatus = PlaybackStatus.Idle
+
+    @Volatile
+    private var pendingLoad: Pair<PlaybackSource, Long>? = null
+
+    @Volatile
+    private var player: MpvPlayer? = null
+
+    @Volatile
+    private var refreshRateController: DisplayRefreshRateController? = null
+
+    @Volatile
+    private var latestVideoSurface: Surface? = null
+
+    @Volatile
+    private var sourceLabel: String = "Stream"
+
+    @Volatile
+    private var diagnosticsEnabled = false
+
+    @Volatile
+    private var dualSurfaceActive = false
     private var diagnosticsJob: Job? = null
 
     private val surfaceController: MpvAndroidSurfaceController = MpvAndroidSurfaceController(

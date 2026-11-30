@@ -1,6 +1,5 @@
 package moe.styx.styx2m.player
 
-import android.content.pm.ActivityInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect

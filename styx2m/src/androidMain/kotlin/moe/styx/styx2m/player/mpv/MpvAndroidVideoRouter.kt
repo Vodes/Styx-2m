@@ -24,11 +24,21 @@ internal class MpvAndroidVideoRouter(
 
     private val gpuVoReasons = LinkedHashSet<String>()
     private val hwdecHoldReasons = LinkedHashSet<String>()
-    @Volatile private var activeGpuVoTarget: String? = null
-    @Volatile private var appliedGpuVoTarget: String? = null
-    @Volatile private var currentVideoCodec: String? = null
-    @Volatile private var pendingDvProfile: Int? = null
-    @Volatile private var hwdecHeld = false
+
+    @Volatile
+    private var activeGpuVoTarget: String? = null
+
+    @Volatile
+    private var appliedGpuVoTarget: String? = null
+
+    @Volatile
+    private var currentVideoCodec: String? = null
+
+    @Volatile
+    private var pendingDvProfile: Int? = null
+
+    @Volatile
+    private var hwdecHeld = false
 
     val isPlaneActive: Boolean
         get() = ::config.isInitialized && config.usesMediaCodecVo && appliedGpuVoTarget == null
@@ -70,7 +80,7 @@ internal class MpvAndroidVideoRouter(
 
         if (!config.usesMediaCodecVo) {
             val needsGlDvReshape = GpuVoPolicy.softwareDecodeNeedsDvReshaping(pendingDvProfile, "auto", hwdecCurrent) &&
-                currentGlVo != "gpu-next"
+                    currentGlVo != "gpu-next"
             if ((hwdecFailureAdded || needsGlDvReshape) && !isDisposing()) {
                 operationQueue.launch("glHwdecFallback") {
                     val mpv = currentPlayer() ?: return@launch

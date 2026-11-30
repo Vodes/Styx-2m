@@ -9,19 +9,13 @@ import android.media.session.PlaybackState
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import moe.styx.common.util.Log
 import moe.styx.styx2m.misc.findActivity
 import java.io.File
 import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Locale
+import java.util.*
 import kotlin.math.roundToInt
 
 private class AndroidPlayerSystemController(
@@ -200,11 +194,11 @@ actual fun PlayerMediaSessionEffect(
         }
         val speed = if (playbackStatus is PlaybackStatus.Playing) 1.0f else 0.0f
         var actions = PlaybackState.ACTION_PLAY or
-            PlaybackState.ACTION_PAUSE or
-            PlaybackState.ACTION_PLAY_PAUSE or
-            PlaybackState.ACTION_SEEK_TO or
-            PlaybackState.ACTION_FAST_FORWARD or
-            PlaybackState.ACTION_REWIND
+                PlaybackState.ACTION_PAUSE or
+                PlaybackState.ACTION_PLAY_PAUSE or
+                PlaybackState.ACTION_SEEK_TO or
+                PlaybackState.ACTION_FAST_FORWARD or
+                PlaybackState.ACTION_REWIND
         if (hasNext) actions = actions or PlaybackState.ACTION_SKIP_TO_NEXT
         if (hasPrevious) actions = actions or PlaybackState.ACTION_SKIP_TO_PREVIOUS
 

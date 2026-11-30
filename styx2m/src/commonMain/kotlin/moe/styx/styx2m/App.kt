@@ -1,6 +1,9 @@
 package moe.styx.styx2m
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -9,9 +12,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import com.dokar.sonner.Toaster
 import com.dokar.sonner.rememberToasterState
-import androidx.lifecycle.Lifecycle
 import com.russhwolf.settings.get
 import com.russhwolf.settings.set
 import io.kamel.image.config.LocalKamelConfig
@@ -23,11 +26,7 @@ import moe.styx.common.compose.settings
 import moe.styx.common.compose.threads.DownloadQueue
 import moe.styx.common.compose.threads.Heartbeats
 import moe.styx.common.compose.threads.RequestQueue
-import moe.styx.common.compose.utils.LocalGlobalNavigator
-import moe.styx.common.compose.utils.LocalIsTv
-import moe.styx.common.compose.utils.LocalLayoutSize
-import moe.styx.common.compose.utils.LocalToaster
-import moe.styx.common.compose.utils.LayoutSizes
+import moe.styx.common.compose.utils.*
 import moe.styx.common.util.Log
 import moe.styx.styx2m.misc.appContentWindowInsetsPadding
 import moe.styx.styx2m.player.PlayerView

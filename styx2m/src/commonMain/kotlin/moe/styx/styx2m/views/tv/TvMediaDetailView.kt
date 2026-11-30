@@ -1,11 +1,10 @@
 package moe.styx.styx2m.views.tv
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -13,7 +12,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import moe.styx.common.compose.viewmodels.ListPosViewModel
 import com.russhwolf.settings.get
 import kotlinx.coroutines.launch
 import moe.styx.common.compose.components.AppShapes
@@ -31,6 +29,7 @@ import moe.styx.common.compose.navigation.screenModelScope
 import moe.styx.common.compose.settings
 import moe.styx.common.compose.threads.RequestQueue
 import moe.styx.common.compose.utils.LocalGlobalNavigator
+import moe.styx.common.compose.viewmodels.ListPosViewModel
 import moe.styx.common.compose.viewmodels.MainDataViewModel
 import moe.styx.common.compose.viewmodels.MainDataViewModelStorage
 import moe.styx.common.compose.viewmodels.MediaStorage

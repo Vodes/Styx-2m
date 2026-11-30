@@ -31,14 +31,29 @@ internal class DisplayRefreshRateController(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val isTv = settings["is-tv", false]
 
-    @Volatile private var released = false
-    @Volatile private var activeSurface: Surface? = null
-    @Volatile private var videoFps: Float = 0f
-    @Volatile private var isPlaying: Boolean = false
-    @Volatile private var lastVotedFps: Float = -1f
-    @Volatile private var originalModeId: Int? = null
-    @Volatile private var modeSwitched: Boolean = false
-    @Volatile var currentDisplayRefreshRate: Float = readCurrentDisplayRefreshRate()
+    @Volatile
+    private var released = false
+
+    @Volatile
+    private var activeSurface: Surface? = null
+
+    @Volatile
+    private var videoFps: Float = 0f
+
+    @Volatile
+    private var isPlaying: Boolean = false
+
+    @Volatile
+    private var lastVotedFps: Float = -1f
+
+    @Volatile
+    private var originalModeId: Int? = null
+
+    @Volatile
+    private var modeSwitched: Boolean = false
+
+    @Volatile
+    var currentDisplayRefreshRate: Float = readCurrentDisplayRefreshRate()
         private set
 
     private val displayListener = object : DisplayManager.DisplayListener {

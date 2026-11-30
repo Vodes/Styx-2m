@@ -13,6 +13,7 @@ abstract class MpvKitPlayerBridge {
         slang: String,
         alang: String,
     )
+
     abstract fun destroy()
     abstract fun getPlayerView(): UIView
     abstract fun resizeSurface(width: Int, height: Int)

@@ -2,19 +2,8 @@ package moe.styx.styx2m.player.touch
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
 import com.russhwolf.settings.get
@@ -26,13 +15,7 @@ import moe.styx.common.compose.viewmodels.MediaStorage
 import moe.styx.common.data.MediaEntry
 import moe.styx.common.extension.toBoolean
 import moe.styx.styx2m.misc.secondsDurationString
-import moe.styx.styx2m.player.MediaPlayer
-import moe.styx.styx2m.player.PlaybackStatus
-import moe.styx.styx2m.player.PlayerState
-import moe.styx.styx2m.player.PlayerTrackType
-import moe.styx.styx2m.player.VideoAspectMode
-import moe.styx.styx2m.player.currentClockTimeString
-import moe.styx.styx2m.player.rememberPlayerSystemController
+import moe.styx.styx2m.player.*
 import kotlin.math.abs
 
 private enum class ActiveTouchSheet {
@@ -271,8 +254,8 @@ internal fun TouchPlayerContent(
                 showPerformanceOverlay = performanceOverlayEnabled,
                 diagnostics = diagnostics,
                 hasActiveSettingsOverrides = abs(playbackSpeed - 1.0f) > 0.01f ||
-                    aspectMode != VideoAspectMode.FIT ||
-                    subtitleDelayMs != 0L,
+                        aspectMode != VideoAspectMode.FIT ||
+                        subtitleDelayMs != 0L,
                 showRemainingTime = showRemainingTime,
                 currentClock = currentClock,
                 finishClock = finishClock,

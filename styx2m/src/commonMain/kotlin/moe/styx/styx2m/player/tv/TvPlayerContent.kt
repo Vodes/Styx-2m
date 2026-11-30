@@ -8,59 +8,24 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Equalizer
-import androidx.compose.material.icons.filled.FastForward
-import androidx.compose.material.icons.filled.FastRewind
-import androidx.compose.material.icons.filled.Forward10
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Replay5
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.Subtitles
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,13 +45,7 @@ import moe.styx.styx2m.components.player.PlayerPerformanceOverlay
 import moe.styx.styx2m.components.player.activeChapterAt
 import moe.styx.styx2m.misc.Chapter
 import moe.styx.styx2m.misc.secondsDurationString
-import moe.styx.styx2m.player.MediaPlayer
-import moe.styx.styx2m.player.PlaybackStatus
-import moe.styx.styx2m.player.PlayerBackHandler
-import moe.styx.styx2m.player.PlayerState
-import moe.styx.styx2m.player.PlayerTrackType
-import moe.styx.styx2m.player.VideoAspectMode
-import moe.styx.styx2m.player.currentClockTimeString
+import moe.styx.styx2m.player.*
 import kotlin.math.abs
 import kotlin.time.TimeSource
 
@@ -139,9 +98,9 @@ internal fun TvPlayerContent(
     }
     val hasTracks = audioTracks.isNotEmpty() || subtitleTracks.isNotEmpty()
     val hasSettings = mediaPlayer.capabilities.supportsDiagnostics ||
-        mediaPlayer.capabilities.supportsPlaybackSpeed ||
-        mediaPlayer.capabilities.supportsAspectMode ||
-        mediaPlayer.capabilities.supportsSubtitleDelay
+            mediaPlayer.capabilities.supportsPlaybackSpeed ||
+            mediaPlayer.capabilities.supportsAspectMode ||
+            mediaPlayer.capabilities.supportsSubtitleDelay
     val hasTopTools = mediaPlayer.capabilities.supportsDiagnostics || hasSettings || hasTracks
     val defaultTopToolFocus = when {
         hasTracks -> tracksFocusRequester
@@ -368,8 +327,8 @@ internal fun TvPlayerContent(
     }.joinToString(" · ")
 
     val hasActiveSettingsOverrides = abs(playbackSpeed - 1.0f) > 0.01f ||
-        aspectMode != VideoAspectMode.FIT ||
-        subtitleDelayMs != 0L
+            aspectMode != VideoAspectMode.FIT ||
+            subtitleDelayMs != 0L
 
     val prevEpEnabled = previousEntry != null
     val prevChapEnabled = previousChapter != null

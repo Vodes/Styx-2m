@@ -89,10 +89,10 @@ data class PlayerDiagnostics(
 ) {
     fun hasData(): Boolean =
         video?.hasData() == true ||
-            audio?.hasData() == true ||
-            color?.hasData() == true ||
-            hdr?.hasData() == true ||
-            performance?.hasData() == true ||
-            buffer?.hasData() == true ||
-            app?.hasData() == true
+                audio?.hasData() == true ||
+                color?.hasData() == true ||
+                hdr?.hasData() == true ||
+                performance?.hasData() == true ||
+                buffer?.hasData() == true ||
+                app?.hasData() == true
 }

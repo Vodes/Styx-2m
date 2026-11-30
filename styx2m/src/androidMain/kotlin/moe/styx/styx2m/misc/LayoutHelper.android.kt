@@ -24,7 +24,7 @@ actual fun KeepScreenOn() {
     val context = LocalContext.current
     val window = context.findActivity()?.window
     LaunchedEffect(Unit) {
-        Log.d { "Blocking screen timeout"}
+        Log.d { "Blocking screen timeout" }
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
     DisposableEffect(Unit) {

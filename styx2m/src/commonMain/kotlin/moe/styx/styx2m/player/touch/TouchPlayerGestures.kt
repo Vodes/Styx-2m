@@ -150,8 +150,8 @@ fun Modifier.touchPlayerGestures(
         if (mode == GestureMode.PENDING) {
             val nowMs = down.uptimeMillis
             val isDoubleTap = pendingSingleTapJob?.isActive == true &&
-                (nowMs - lastTapTimeMs) <= doubleTapTimeoutMs &&
-                lastTapWasLeft == isLeftSide
+                    (nowMs - lastTapTimeMs) <= doubleTapTimeoutMs &&
+                    lastTapWasLeft == isLeftSide
 
             if (isDoubleTap) {
                 pendingSingleTapJob?.cancel()

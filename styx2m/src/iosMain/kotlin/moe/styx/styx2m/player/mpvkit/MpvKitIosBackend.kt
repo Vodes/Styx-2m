@@ -14,12 +14,7 @@ import moe.styx.common.util.Log
 import moe.styx.styx2m.misc.Chapter
 import moe.styx.styx2m.misc.Track
 import moe.styx.styx2m.misc.toPlayerTrack
-import moe.styx.styx2m.player.PlaybackSource
-import moe.styx.styx2m.player.PlaybackStatus
-import moe.styx.styx2m.player.PlayerBackendCapabilities
-import moe.styx.styx2m.player.PlayerBackendId
-import moe.styx.styx2m.player.PlayerBackendSink
-import moe.styx.styx2m.player.PlayerBackendWithSurface
+import moe.styx.styx2m.player.*
 
 class MpvKitIosBackend(
     private val sink: PlayerBackendSink,
@@ -127,18 +122,22 @@ class MpvKitIosBackend(
                     isPaused = value as? Boolean ?: return@letProperty
                     updateStatus()
                 }
+
                 "paused-for-cache" -> {
                     isBuffering = value as? Boolean ?: return@letProperty
                     updateStatus()
                 }
+
                 "seeking" -> {
                     isSeeking = value as? Boolean ?: return@letProperty
                     updateStatus()
                 }
+
                 "eof-reached" -> {
                     isAtEnd = value as? Boolean ?: return@letProperty
                     updateStatus()
                 }
+
                 "metadata/by-key/title" -> (value as? String)?.trim()?.takeIf(String::isNotBlank)?.let(sink::onMediaTitle)
                 "track-list" -> {
                     val raw = value as? String ?: return@letProperty
@@ -148,6 +147,7 @@ class MpvKitIosBackend(
                         sink.onError("MPV", "Failed to parse track-list!", it)
                     }
                 }
+
                 "chapter-list" -> {
                     val raw = value as? String ?: return@letProperty
                     runCatching {
@@ -156,6 +156,7 @@ class MpvKitIosBackend(
                         sink.onError("MPV", "Failed to parse chapter-list!", it)
                     }
                 }
+
                 else -> Log.d("MPVKit") { "Property changed - $name: $value" }
             }
         }
@@ -167,6 +168,7 @@ class MpvKitIosBackend(
                     isAtEnd = false
                     updateStatus()
                 }
+
                 "playback-restart" -> {
                     if (!playerInitialized) {
                         playerInitialized = true
@@ -174,10 +176,12 @@ class MpvKitIosBackend(
                         updateStatus()
                     }
                 }
+
                 "end-file" -> {
                     isAtEnd = true
                     updateStatus()
                 }
+
                 "error" -> sink.onError("MPV", "MPV playback error.")
                 else -> Log.d("MPVKit") { "Event - $eventName" }
             }

@@ -14,62 +14,32 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.C
-import androidx.media3.common.ColorInfo
-import androidx.media3.common.Format
-import androidx.media3.common.Metadata
-import androidx.media3.common.MediaMetadata
-import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
-import androidx.media3.common.TrackSelectionOverride
-import androidx.media3.common.Tracks
+import androidx.media3.common.*
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.TransferListener
-import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import io.github.peerless2012.ass.media.kt.buildWithAssSupport
 import io.github.peerless2012.ass.media.type.AssRenderType
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.*
 import moe.styx.common.data.MediaPreferences
 import moe.styx.common.util.Log
-import moe.styx.styx2m.player.AppDiagnostics
-import moe.styx.styx2m.player.AudioDiagnostics
-import moe.styx.styx2m.player.BufferDiagnostics
-import moe.styx.styx2m.player.ColorDiagnostics
-import moe.styx.styx2m.player.DisplayRefreshRateController
-import moe.styx.styx2m.player.PerformanceDiagnostics
-import moe.styx.styx2m.player.PlaybackSource
-import moe.styx.styx2m.player.PlaybackStatus
-import moe.styx.styx2m.player.PlayerBackendCapabilities
-import moe.styx.styx2m.player.PlayerBackendId
-import moe.styx.styx2m.player.PlayerBackendSink
-import moe.styx.styx2m.player.PlayerBackendWithSurface
-import moe.styx.styx2m.player.PlayerDiagnostics
-import moe.styx.styx2m.player.PlayerTrack
-import moe.styx.styx2m.player.PlayerTrackType
-import moe.styx.styx2m.player.VideoAspectMode
-import moe.styx.styx2m.player.VideoDiagnostics
+import moe.styx.styx2m.player.*
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
-import java.util.Locale
+import java.util.*
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import androidx.compose.ui.graphics.Color as ComposeColor
 
 class Media3AndroidBackend(
     private val sink: PlayerBackendSink
@@ -250,7 +220,9 @@ class Media3AndroidBackend(
                 playerView.player = player
                 bindSurfaceForRefreshRate(playerView)
             },
-            modifier = modifier.background(ComposeColor.Black).fillMaxSize()
+            modifier = modifier
+                .background(ComposeColor.Black)
+                .fillMaxSize()
         )
     }
 
@@ -339,8 +311,8 @@ class Media3AndroidBackend(
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             Log.d("Media3") {
                 "Media item transition: reason=$reason, mediaId=${mediaItem?.mediaId}, " +
-                    "localUri=${mediaItem?.localConfiguration?.uri}, requestMetadata=${mediaItem?.requestMetadata}, " +
-                    "mediaMetadata=${mediaItem?.mediaMetadata?.describeForLog()}"
+                        "localUri=${mediaItem?.localConfiguration?.uri}, requestMetadata=${mediaItem?.requestMetadata}, " +
+                        "mediaMetadata=${mediaItem?.mediaMetadata?.describeForLog()}"
             }
         }
 
@@ -439,12 +411,12 @@ class Media3AndroidBackend(
     private fun logMediaMetadata(mediaMetadata: MediaMetadata) {
         Log.d("Media3") {
             "MediaMetadata changed: title=${mediaMetadata.title.quoteForLog()}, " +
-                "displayTitle=${mediaMetadata.displayTitle.quoteForLog()}, " +
-                "subtitle=${mediaMetadata.subtitle.quoteForLog()}, " +
-                "description=${mediaMetadata.description.quoteForLog()}, " +
-                "durationMs=${mediaMetadata.durationMs}, " +
-                "mediaType=${mediaMetadata.mediaType}, " +
-                "extras=${mediaMetadata.extras.describeForLog()}"
+                    "displayTitle=${mediaMetadata.displayTitle.quoteForLog()}, " +
+                    "subtitle=${mediaMetadata.subtitle.quoteForLog()}, " +
+                    "description=${mediaMetadata.description.quoteForLog()}, " +
+                    "durationMs=${mediaMetadata.durationMs}, " +
+                    "mediaType=${mediaMetadata.mediaType}, " +
+                    "extras=${mediaMetadata.extras.describeForLog()}"
         }
     }
 
@@ -561,10 +533,10 @@ class Media3AndroidBackend(
 
     private fun MediaMetadata.describeForLog(): String {
         return "title=${title.quoteForLog()}, " +
-            "displayTitle=${displayTitle.quoteForLog()}, " +
-            "subtitle=${subtitle.quoteForLog()}, " +
-            "description=${description.quoteForLog()}, " +
-            "durationMs=$durationMs, mediaType=$mediaType, extras=${extras.describeForLog()}"
+                "displayTitle=${displayTitle.quoteForLog()}, " +
+                "subtitle=${subtitle.quoteForLog()}, " +
+                "description=${description.quoteForLog()}, " +
+                "durationMs=$durationMs, mediaType=$mediaType, extras=${extras.describeForLog()}"
     }
 
     private fun android.os.Bundle?.describeForLog(): String {
@@ -594,7 +566,7 @@ class Media3AndroidBackend(
                     append("type=${group.mediaTrackGroup.type}, length=${group.length}, adaptive=${group.isAdaptiveSupported}")
                     for (trackIndex in 0 until group.length) {
                         append(", track[$trackIndex]=")
-                    append(group.getTrackFormat(trackIndex).describeForLog(group.mediaTrackGroup.type))
+                        append(group.getTrackFormat(trackIndex).describeForLog(group.mediaTrackGroup.type))
                     }
                     append("}")
                 }
@@ -609,9 +581,9 @@ class Media3AndroidBackend(
             else -> ""
         }
         return "{id=$id, label=$label, labels=$labels, language=$language, " +
-            "selectionFlags=$selectionFlags, roleFlags=$roleFlags, codecs=$codecs, " +
-            "containerMimeType=$containerMimeType, sampleMimeType=$sampleMimeType$mediaSpecific, " +
-            "metadata=${metadata?.describeEntries() ?: "<null>"}, customData=$customData}"
+                "selectionFlags=$selectionFlags, roleFlags=$roleFlags, codecs=$codecs, " +
+                "containerMimeType=$containerMimeType, sampleMimeType=$sampleMimeType$mediaSpecific, " +
+                "metadata=${metadata?.describeEntries() ?: "<null>"}, customData=$customData}"
     }
 
     @OptIn(UnstableApi::class)

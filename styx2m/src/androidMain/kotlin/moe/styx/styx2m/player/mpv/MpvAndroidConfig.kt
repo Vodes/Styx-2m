@@ -9,13 +9,7 @@ import com.edde746.mpv.MpvPlayer
 import com.edde746.mpv.MpvPlayerConfig
 import com.edde746.mpv.PropertyFormat
 import com.russhwolf.settings.get
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.*
 import moe.styx.common.compose.AppContextImpl.appConfig
 import moe.styx.common.compose.settings
 import moe.styx.common.compose.utils.MpvPreferences
@@ -274,11 +268,11 @@ private fun displaySupportsDolbyVision(display: Display?): Boolean {
 private fun raisesGraphicsBlackInDolbyVision(): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
     return Build.SOC_MANUFACTURER.equals("Amlogic", ignoreCase = true) &&
-        !Build.MANUFACTURER.equals("Amazon", ignoreCase = true)
+            !Build.MANUFACTURER.equals("Amazon", ignoreCase = true)
 }
 
 private fun videoPlaneLagsGraphics(isTv: Boolean): Boolean {
     if (!isTv || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
     return Build.SOC_MANUFACTURER.equals("Amlogic", ignoreCase = true) ||
-        Build.SOC_MANUFACTURER.equals("Mediatek", ignoreCase = true)
+            Build.SOC_MANUFACTURER.equals("Mediatek", ignoreCase = true)
 }

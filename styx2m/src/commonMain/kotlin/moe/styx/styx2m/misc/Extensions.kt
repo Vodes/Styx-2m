@@ -8,8 +8,8 @@ import io.islandtime.measures.hours
 import io.islandtime.measures.seconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
-import moe.styx.common.compose.navigation.Navigator
 import moe.styx.common.compose.http.login
+import moe.styx.common.compose.navigation.Navigator
 import moe.styx.common.compose.settings
 import moe.styx.common.compose.threads.RequestQueue
 import moe.styx.common.compose.utils.MpvPreferences

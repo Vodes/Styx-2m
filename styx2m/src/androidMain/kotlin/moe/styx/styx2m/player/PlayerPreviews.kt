@@ -2,35 +2,12 @@ package moe.styx.styx2m.player
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Equalizer
-import androidx.compose.material.icons.filled.FastForward
-import androidx.compose.material.icons.filled.FastRewind
-import androidx.compose.material.icons.filled.Forward10
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Replay5
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.Subtitles
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -54,14 +31,7 @@ import moe.styx.styx2m.components.player.PlayerPerformanceOverlay
 import moe.styx.styx2m.components.player.SegmentedSeekBar
 import moe.styx.styx2m.misc.Chapter
 import moe.styx.styx2m.misc.secondsDurationString
-import moe.styx.styx2m.player.touch.AudioSubtitlesSheetContent
-import moe.styx.styx2m.player.touch.ChaptersSheetContent
-import moe.styx.styx2m.player.touch.PlaybackSettingsSheetContent
-import moe.styx.styx2m.player.touch.SeekFeedbackState
-import moe.styx.styx2m.player.touch.SwipeGestureType
-import moe.styx.styx2m.player.touch.SwipeIndicatorState
-import moe.styx.styx2m.player.touch.TouchPlayerOverlay
-import moe.styx.styx2m.player.touch.TouchPlayerUiState
+import moe.styx.styx2m.player.touch.*
 
 private val PreviewChapters = listOf(
     Chapter("Prologue", 0f),
@@ -593,7 +563,12 @@ private fun TvDraftOverlay(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.KeyboardArrowUp, contentDescription = null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(16.dp))
+                    Icon(
+                        Icons.Default.KeyboardArrowUp,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.7f),
+                        modifier = Modifier.size(16.dp)
+                    )
                     Spacer(Modifier.width(4.dp))
                     Text("Chapters", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.8f))
                 }

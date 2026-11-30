@@ -5,11 +5,7 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.Handler
 import android.os.Looper
-import android.view.Surface
-import android.view.SurfaceHolder
-import android.view.SurfaceView
-import android.view.View
-import android.view.ViewGroup
+import android.view.*
 import android.widget.FrameLayout
 import com.edde746.mpv.MpvPlaceholderSurface
 import com.edde746.mpv.MpvPlayer
@@ -33,27 +29,52 @@ internal class MpvAndroidSurfaceController(
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    @Volatile var placeholder: MpvPlaceholderSurface? = null
+    @Volatile
+    var placeholder: MpvPlaceholderSurface? = null
     private var dualSurfaceEnabled = false
 
     private var surfaceContainer: FrameLayout? = null
     private var videoSurfaceView: SurfaceView? = null
     private var osdSurfaceView: SurfaceView? = null
 
-    @Volatile private var pendingVideoSurface: Surface? = null
-    @Volatile private var pendingOsdSurface: Surface? = null
-    @Volatile private var attachedVideoSurface: Surface? = null
-    @Volatile private var attachedOsdSurface: Surface? = null
-    @Volatile private var videoGeneration = 0L
-    @Volatile private var osdGeneration = 0L
-    @Volatile private var attachedVideoGeneration = -1L
-    @Volatile private var attachedOsdGeneration = -1L
-    @Volatile private var lastSurfaceWidth = 0
-    @Volatile private var lastSurfaceHeight = 0
-    @Volatile private var lastAppliedSurfaceSize: String? = null
+    @Volatile
+    private var pendingVideoSurface: Surface? = null
 
-    @Volatile private var videoDisplayWidth = 0
-    @Volatile private var videoDisplayHeight = 0
+    @Volatile
+    private var pendingOsdSurface: Surface? = null
+
+    @Volatile
+    private var attachedVideoSurface: Surface? = null
+
+    @Volatile
+    private var attachedOsdSurface: Surface? = null
+
+    @Volatile
+    private var videoGeneration = 0L
+
+    @Volatile
+    private var osdGeneration = 0L
+
+    @Volatile
+    private var attachedVideoGeneration = -1L
+
+    @Volatile
+    private var attachedOsdGeneration = -1L
+
+    @Volatile
+    private var lastSurfaceWidth = 0
+
+    @Volatile
+    private var lastSurfaceHeight = 0
+
+    @Volatile
+    private var lastAppliedSurfaceSize: String? = null
+
+    @Volatile
+    private var videoDisplayWidth = 0
+
+    @Volatile
+    private var videoDisplayHeight = 0
     private val lastPublishedVideoRect = AtomicReference<VideoRectPolicy.Rect?>(null)
 
     private inner class MpvSurfaceContainer(context: Context) : FrameLayout(context) {
@@ -161,15 +182,15 @@ internal class MpvAndroidSurfaceController(
         val targetVideoGen = if (realVideo != null) videoGeneration else 0L
 
         val desiredPlane = dualSurfaceEnabled &&
-            (targetRenderer == "mediacodec" || (targetRenderer == null && isPlaneActive()))
+                (targetRenderer == "mediacodec" || (targetRenderer == null && isPlaneActive()))
         val osdSurface = if (desiredPlane && realVideo != null) pendingOsdSurface?.takeIf { it.isValid } else null
         val targetOsdGen = if (osdSurface != null) osdGeneration else 0L
 
         val needsAttach = targetRenderer != null ||
-            videoSurface !== attachedVideoSurface ||
-            osdSurface !== attachedOsdSurface ||
-            targetVideoGen != attachedVideoGeneration ||
-            targetOsdGen != attachedOsdGeneration
+                videoSurface !== attachedVideoSurface ||
+                osdSurface !== attachedOsdSurface ||
+                targetVideoGen != attachedVideoGeneration ||
+                targetOsdGen != attachedOsdGeneration
 
         if (!needsAttach) return
 

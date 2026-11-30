@@ -8,11 +8,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -26,11 +22,7 @@ import moe.styx.common.compose.components.misc.ScrollToTopContainer
 import moe.styx.common.compose.components.search.MediaSearch
 import moe.styx.common.compose.navigation.Tab
 import moe.styx.common.compose.settings
-import moe.styx.common.compose.utils.LayoutSizes
-import moe.styx.common.compose.utils.LocalGlobalNavigator
-import moe.styx.common.compose.utils.LocalIsTv
-import moe.styx.common.compose.utils.LocalLayoutSize
-import moe.styx.common.compose.utils.SearchState
+import moe.styx.common.compose.utils.*
 import moe.styx.common.compose.viewmodels.ListPosViewModel
 import moe.styx.common.compose.viewmodels.MainDataViewModelStorage
 import moe.styx.common.data.Favourite
