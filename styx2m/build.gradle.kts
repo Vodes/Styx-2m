@@ -102,8 +102,7 @@ android {
 
     defaultConfig {
         minSdk = 28
-        //noinspection EditedTargetSdkVersion
-        targetSdk = 36
+        targetSdk = 37
 
         applicationId = if (isDevBuild) "moe.styx.styx2m.dev" else "moe.styx.styx2m"
         versionCode = appVersionCode
