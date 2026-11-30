@@ -1,13 +1,12 @@
 package moe.styx.styx2m.views.settings
 
 import Styx2m.styx2m.BuildConfig
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -43,7 +42,7 @@ actual fun AppUpdateControls(requestedVersion: String?, modifier: Modifier) {
     val isBusy = state is IosUpdateState.Downloading
     val scrollstate = rememberScrollState()
 
-    Column(modifier.padding(8.dp).scrollable(scrollstate, Orientation.Vertical), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier.padding(8.dp).verticalScroll(scrollstate), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Current version: ${BuildConfig.APP_VERSION}", style = MaterialTheme.typography.bodyMedium)
         if (requestedVersion != null)
             Text("Available version: $requestedVersion", style = MaterialTheme.typography.bodyMedium)

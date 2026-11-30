@@ -11,10 +11,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import com.edde746.mpv.*
 import kotlinx.coroutines.*
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.longOrNull
 import moe.styx.common.data.MediaPreferences
 import moe.styx.common.json
 import moe.styx.common.util.Log
@@ -23,7 +19,6 @@ import moe.styx.styx2m.misc.toPlayerTrack
 import moe.styx.styx2m.player.*
 import java.util.*
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.roundToInt
 
 class MpvAndroidBackend(
     private val sink: PlayerBackendSink
@@ -83,27 +78,7 @@ class MpvAndroidBackend(
     private var dualSurfaceActive = false
     private var diagnosticsJob: Job? = null
     private val diagnosticsPollInFlight = AtomicBoolean(false)
-
-    private data class CachedStaticMpvDiagnostics(
-        val videoCodec: String?,
-        val resolution: String?,
-        val containerFps: String?,
-        val decoder: String?,
-        val activeVo: String?,
-        val aspect: String?,
-        val audioCodec: String?,
-        val sampleRate: String?,
-        val channels: String?,
-        val pixelFormat: String?,
-        val matrix: String?,
-        val primaries: String?,
-        val transfer: String?,
-        val hdr: HdrDiagnostics?,
-        val cacheLimit: String?
-    )
-
-    @Volatile
-    private var cachedStaticDiagnostics: CachedStaticMpvDiagnostics? = null
+    private val diagnosticsCollector = MpvDiagnosticsCollector()
 
     private val surfaceController: MpvAndroidSurfaceController = MpvAndroidSurfaceController(
         operationQueue = operationQueue,
@@ -223,7 +198,7 @@ class MpvAndroidBackend(
                     }
 
                     "track-list" -> {
-                        cachedStaticDiagnostics = null
+                        diagnosticsCollector.reset()
                         runCatching {
                             sink.onTracks(json.decodeFromString<List<Track>>(change.value).map(Track::toPlayerTrack))
                         }.onFailure {
@@ -240,7 +215,7 @@ class MpvAndroidBackend(
                     }
 
                     "hwdec-current" -> {
-                        cachedStaticDiagnostics = null
+                        diagnosticsCollector.reset()
                         videoRouter.onHwdecCurrentChanged(change.value)
                     }
 
@@ -274,11 +249,7 @@ class MpvAndroidBackend(
     }
 
     override fun load(source: PlaybackSource, startAt: Long) {
-        sourceLabel = when (source) {
-            is PlaybackSource.LocalFile -> "Local"
-            is PlaybackSource.RemoteUrl -> "Stream"
-            is PlaybackSource.Unavailable -> "Unavailable"
-        }
+        sourceLabel = source.diagnosticLabel
         if (!libWasLoaded) {
             pendingLoad = source to startAt
             return
@@ -534,7 +505,7 @@ class MpvAndroidBackend(
     }
 
     private fun loadFileInternal(mpv: MpvPlayer, pathOrUrl: String, startAt: Long) {
-        cachedStaticDiagnostics = null
+        diagnosticsCollector.reset()
         mpv.command("set", "start", "$startAt")
         mpv.command("loadfile", pathOrUrl, "replace")
     }
@@ -553,163 +524,21 @@ class MpvAndroidBackend(
     }
 
     private fun collectMpvDiagnostics(mpv: MpvPlayer): PlayerDiagnostics {
-        fun prop(name: String): String? = runCatching { mpv.getString(name)?.trim()?.takeIf { it.isNotEmpty() } }.getOrNull()
-        fun propDouble(name: String): Double? = prop(name)?.toDoubleOrNull()?.takeIf { it.isFinite() }
-        fun propLong(name: String): Long? = prop(name)?.toLongOrNull() ?: propDouble(name)?.toLong()
-
-        val staticMeta = cachedStaticDiagnostics ?: run {
-            val videoCodec = prop("video-codec")?.uppercase(Locale.US)
-                ?: prop("video-format")?.uppercase(Locale.US)
-            val w = propLong("video-params/w")
-            val h = propLong("video-params/h")
-            val resolution = if (w != null && h != null && w > 0 && h > 0) "${w}x${h}" else null
-            val containerFps = propDouble("container-fps")?.let { String.format(Locale.US, "%.2f", it) }
-            val hwdec = prop("hwdec-current")?.let { if (it == "no") "software" else it }
-            val activeVo = prop("current-vo")
-            val aspect = prop("video-params/aspect-name")
-
-            val audioCodec = prop("audio-codec-name")?.uppercase(Locale.US)
-            val sampleRate = propDouble("audio-params/samplerate")?.let { String.format(Locale.US, "%.1f kHz", it / 1000.0) }
-            val channels = prop("audio-params/hr-channels") ?: prop("audio-params/channels")
-
-            val pixelFmt = prop("video-params/hw-pixelformat") ?: prop("video-params/pixelformat")
-            val matrix = prop("video-params/colormatrix")
-            val primaries = prop("video-params/primaries")
-            val transfer = prop("video-params/gamma")
-
-            val maxLuma = propDouble("video-params/max-luma")?.takeIf { it > 0.0 }
-            val minLuma = propDouble("video-params/min-luma")?.takeIf { it > 0.0 }
-            val maxCll = propDouble("video-params/max-cll")?.takeIf { it > 0.0 }
-            val maxFall = propDouble("video-params/max-fall")?.takeIf { it > 0.0 }
-            val isHdrTransfer = transfer != null && (transfer.contains("pq", ignoreCase = true) || transfer.contains("hlg", ignoreCase = true))
-            val hdrDiagnostics = if (isHdrTransfer || maxCll != null || maxFall != null) {
-                HdrDiagnostics(
-                    maxLuma = maxLuma?.let { "${it.roundToInt()} cd/m²" },
-                    minLuma = minLuma?.let { String.format(Locale.US, "%.4f cd/m²", it) },
-                    maxCll = maxCll?.let { "${it.roundToInt()} cd/m²" },
-                    maxFall = maxFall?.let { "${it.roundToInt()} cd/m²" }
-                )
-            } else {
-                null
-            }
-            val cacheLimit = propLong("demuxer-max-bytes")?.let { String.format(Locale.US, "%.1f MB", it / (1024.0 * 1024.0)) }
-
-            CachedStaticMpvDiagnostics(
-                videoCodec = videoCodec,
-                resolution = resolution,
-                containerFps = containerFps,
-                decoder = hwdec,
-                activeVo = activeVo,
-                aspect = aspect,
-                audioCodec = audioCodec,
-                sampleRate = sampleRate,
-                channels = channels,
-                pixelFormat = pixelFmt,
-                matrix = matrix,
-                primaries = primaries,
-                transfer = transfer,
-                hdr = hdrDiagnostics,
-                cacheLimit = cacheLimit
-            ).also {
-                // Only cache once media metadata has actually populated.
-                if (videoCodec != null && resolution != null) {
-                    cachedStaticDiagnostics = it
-                }
-            }
-        }
-
-        val videoBitrate = propDouble("video-bitrate")?.let(::formatBitrate)
-        val audioBitrate = propDouble("audio-bitrate")?.let(::formatBitrate)
-
-        val renderFps = propDouble("estimated-vf-fps")?.let { String.format(Locale.US, "%.2f", it) }
-        val displayFpsVal = refreshRateController?.currentDisplayRefreshRate?.takeIf { it > 0f }?.toDouble()
-            ?: propDouble("display-fps")
-        val displayFps = displayFpsVal?.let {
-            if (kotlin.math.abs(it - it.roundToInt()) < 0.05) "${it.roundToInt()}" else String.format(Locale.US, "%.2f", it)
-        }
-        val avSync = propDouble("avsync")?.let { "${(it * 1000.0).roundToInt()}ms" }
-        val dropped = ((propLong("frame-drop-count") ?: 0L) + (propLong("decoder-frame-drop-count") ?: 0L)).toString()
-
-        val cacheDuration = propDouble("demuxer-cache-duration")?.let { String.format(Locale.US, "%.1fs", it) }
-        var cacheUsedMb: String? = null
-        var cacheSpeed: String? = null
-        prop("demuxer-cache-state")?.let { rawState ->
-            runCatching {
-                val obj = json.parseToJsonElement(rawState) as? JsonObject ?: return@runCatching
-                val fwBytes = obj["fw-bytes"]?.jsonPrimitive?.longOrNull
-                val totalBytes = obj["total-bytes"]?.jsonPrimitive?.longOrNull ?: fwBytes
-                if (totalBytes != null && totalBytes >= 0L) {
-                    cacheUsedMb = String.format(Locale.US, "%.1f MB", totalBytes / (1024.0 * 1024.0))
-                }
-                val speedBytes = obj["raw-input-rate"]?.jsonPrimitive?.doubleOrNull
-                if (speedBytes != null && speedBytes > 0.0) {
-                    cacheSpeed = String.format(Locale.US, "%.1f MB/s", speedBytes / (1024.0 * 1024.0))
-                }
-            }
-        }
-
         val runtime = Runtime.getRuntime()
         val usedMemMb = ((runtime.totalMemory() - runtime.freeMemory()) + Debug.getNativeHeapAllocatedSize()) / (1024.0 * 1024.0)
-
-        return PlayerDiagnostics(
-            video = VideoDiagnostics(
-                codec = staticMeta.videoCodec,
-                resolution = staticMeta.resolution,
-                fps = staticMeta.containerFps,
-                bitrate = videoBitrate,
-                decoder = staticMeta.decoder,
-                vo = staticMeta.activeVo,
-                aspect = staticMeta.aspect
-            ),
-            audio = AudioDiagnostics(
-                codec = staticMeta.audioCodec,
-                sampleRate = staticMeta.sampleRate,
-                channels = staticMeta.channels,
-                bitrate = audioBitrate
-            ),
-            color = ColorDiagnostics(
-                pixelFormat = staticMeta.pixelFormat,
-                matrix = staticMeta.matrix,
-                primaries = staticMeta.primaries,
-                transfer = staticMeta.transfer
-            ),
-            hdr = staticMeta.hdr,
-            performance = PerformanceDiagnostics(
-                renderFps = renderFps,
-                displayFps = displayFps,
-                avSync = avSync,
-                droppedFrames = dropped
-            ),
-            buffer = BufferDiagnostics(
-                duration = cacheDuration,
-                cacheUsed = cacheUsedMb,
-                cacheLimit = staticMeta.cacheLimit,
-                speed = cacheSpeed
-            ),
-            app = AppDiagnostics(
-                player = if (staticMeta.activeVo != null) "MPV (${staticMeta.activeVo})" else "MPV",
-                source = sourceLabel,
-                memory = String.format(Locale.US, "%.1f MB", usedMemMb)
-            )
+        return diagnosticsCollector.collect(
+            sourceLabel = sourceLabel,
+            getProperty = mpv::getString,
+            preferredDisplayFps = refreshRateController?.currentDisplayRefreshRate?.takeIf { it > 0f }?.toDouble(),
+            memoryMb = usedMemMb
         )
-    }
-
-    private fun formatBitrate(bps: Double): String {
-        if (bps <= 0.0) return "0 kbps"
-        return if (bps >= 1_000_000.0) {
-            String.format(Locale.US, "%.1f Mbps", bps / 1_000_000.0)
-        } else {
-            String.format(Locale.US, "%.0f kbps", bps / 1_000.0)
-        }
     }
 
     companion object {
         const val MPV_VO_MODE_KEY = "mpv-vo-mode"
-        const val MPV_VO_MODE_GL = "gl"
         const val MPV_VO_MODE_MEDIACODEC = "mediacodec"
         const val MPV_VO_MODE_DEFAULT = MPV_VO_MODE_MEDIACODEC
 
         private const val HOOK_TIMEOUT_MS = 3_000L
-        private const val DIAGNOSTICS_POLL_MS = 1_500L
     }
 }

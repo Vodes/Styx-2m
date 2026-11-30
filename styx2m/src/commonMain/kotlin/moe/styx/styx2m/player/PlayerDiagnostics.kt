@@ -1,5 +1,32 @@
 package moe.styx.styx2m.player
 
+import kotlin.math.abs
+import kotlin.math.roundToLong
+
+internal const val DIAGNOSTICS_POLL_MS = 1_500L
+
+internal fun formatFixed(value: Double, decimals: Int): String {
+    if (!value.isFinite()) return "0"
+    if (decimals <= 0) return value.roundToLong().toString()
+    var scale = 1L
+    repeat(decimals) { scale *= 10L }
+    val scaled = (value * scale).roundToLong()
+    val sign = if (scaled < 0L) "-" else ""
+    val absScaled = abs(scaled)
+    val whole = absScaled / scale
+    val frac = (absScaled % scale).toString().padStart(decimals, '0')
+    return "$sign$whole.$frac"
+}
+
+internal fun formatBitrate(bps: Double): String {
+    if (bps <= 0.0) return "0 kbps"
+    return if (bps >= 1_000_000.0) {
+        "${formatFixed(bps / 1_000_000.0, 1)} Mbps"
+    } else {
+        "${formatFixed(bps / 1_000.0, 0)} kbps"
+    }
+}
+
 enum class VideoAspectMode(val label: String) {
     FIT("Fit"),
     FILL("Fill"),

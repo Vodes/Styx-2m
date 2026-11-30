@@ -91,11 +91,7 @@ class Media3AndroidBackend(
     override fun load(source: PlaybackSource, startAt: Long) {
         lastProgressSeconds = -1L
         lastDurationSeconds = -1L
-        sourceLabel = when (source) {
-            is PlaybackSource.LocalFile -> "Local"
-            is PlaybackSource.RemoteUrl -> "Stream"
-            is PlaybackSource.Unavailable -> "Unavailable"
-        }
+        sourceLabel = source.diagnosticLabel
         val player = player
         if (player == null) {
             pendingLoad = source to startAt
@@ -620,15 +616,12 @@ class Media3AndroidBackend(
         val colorInfo = vf?.colorInfo
 
         val resolution = if (vf != null && vf.width > 0 && vf.height > 0) "${vf.width}x${vf.height}" else null
-        val fps = vf?.frameRate?.takeIf { it > 0f }?.let { String.format(Locale.US, "%.2f", it) }
-        val videoBitrate = vf?.bitrate?.takeIf { it > 0 }?.let { bps ->
-            if (bps >= 1_000_000) String.format(Locale.US, "%.1f Mbps", bps / 1_000_000.0)
-            else String.format(Locale.US, "%.0f kbps", bps / 1_000.0)
-        }
+        val fps = vf?.frameRate?.takeIf { it > 0f }?.let { formatFixed(it.toDouble(), 2) }
+        val videoBitrate = vf?.bitrate?.takeIf { it > 0 }?.let { formatBitrate(it.toDouble()) }
         val videoCodec = (vf?.codecs ?: vf?.sampleMimeType?.substringAfter('/'))?.uppercase(Locale.US)
 
         val audioCodec = (af?.codecs ?: af?.sampleMimeType?.substringAfter('/'))?.uppercase(Locale.US)
-        val sampleRate = af?.sampleRate?.takeIf { it > 0 }?.let { String.format(Locale.US, "%.1f kHz", it / 1000.0) }
+        val sampleRate = af?.sampleRate?.takeIf { it > 0 }?.let { "${formatFixed(it / 1000.0, 1)} kHz" }
         val channels = af?.channelCount?.takeIf { it > 0 }?.let { ch ->
             when (ch) {
                 1 -> "Mono"
@@ -638,9 +631,7 @@ class Media3AndroidBackend(
                 else -> "${ch}ch"
             }
         }
-        val audioBitrate = af?.bitrate?.takeIf { it > 0 }?.let { bps ->
-            String.format(Locale.US, "%.0f kbps", bps / 1_000.0)
-        }
+        val audioBitrate = af?.bitrate?.takeIf { it > 0 }?.let { formatBitrate(it.toDouble()) }
 
         val color = colorInfo?.let { ci ->
             ColorDiagnostics(
@@ -652,7 +643,7 @@ class Media3AndroidBackend(
 
         val displayFpsVal = refreshRateController?.currentDisplayRefreshRate?.takeIf { it > 0f }?.toDouble()
         val displayFps = displayFpsVal?.let {
-            if (abs(it - it.roundToInt()) < 0.05) "${it.roundToInt()}" else String.format(Locale.US, "%.2f", it)
+            if (abs(it - it.roundToInt()) < 0.05) "${it.roundToInt()}" else formatFixed(it, 2)
         }
         val dropped = counters?.droppedBufferCount?.toString()
 
@@ -681,12 +672,12 @@ class Media3AndroidBackend(
                 droppedFrames = dropped
             ),
             buffer = BufferDiagnostics(
-                duration = String.format(Locale.US, "%.1fs", bufferedSec)
+                duration = "${formatFixed(bufferedSec, 1)}s"
             ),
             app = AppDiagnostics(
                 player = "Media3",
                 source = sourceLabel,
-                memory = String.format(Locale.US, "%.1f MB", usedMemMb)
+                memory = "${formatFixed(usedMemMb, 1)} MB"
             )
         )
     }
@@ -719,7 +710,6 @@ class Media3AndroidBackend(
 
     private companion object {
         const val PROGRESS_UPDATE_MS = 500L
-        const val DIAGNOSTICS_POLL_MS = 1_500L
         const val RETRIEVER_KEY_TITLE = "title"
 
         val RETRIEVER_KEYS = listOf(

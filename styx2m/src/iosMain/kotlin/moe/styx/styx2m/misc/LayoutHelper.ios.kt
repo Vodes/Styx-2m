@@ -1,8 +1,15 @@
 package moe.styx.styx2m.misc
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import platform.UIKit.UIApplication
 
 @Composable
 actual fun KeepScreenOn() {
-    // TODO: Figure out how to handle this on iOS
+    DisposableEffect(Unit) {
+        UIApplication.sharedApplication.idleTimerDisabled = true
+        onDispose {
+            UIApplication.sharedApplication.idleTimerDisabled = false
+        }
+    }
 }

@@ -1,6 +1,5 @@
 package moe.styx.styx2m.views.tv
 
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -8,7 +7,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -21,7 +19,7 @@ import moe.styx.common.compose.components.anime.MediaRelations
 import moe.styx.common.compose.components.anime.StupidImageNameArea
 import moe.styx.common.compose.components.buttons.FavouriteIconButton
 import moe.styx.common.compose.components.layout.MainScaffold
-import moe.styx.common.compose.extensions.removeSomeHTMLTags
+import moe.styx.common.compose.extensions.localizedSynopsis
 import moe.styx.common.compose.navigation.Screen
 import moe.styx.common.compose.navigation.ScreenKey
 import moe.styx.common.compose.navigation.rememberNavigatorScreenModel
@@ -34,6 +32,8 @@ import moe.styx.common.compose.viewmodels.MainDataViewModel
 import moe.styx.common.compose.viewmodels.MainDataViewModelStorage
 import moe.styx.common.compose.viewmodels.MediaStorage
 import moe.styx.common.extension.toBoolean
+import moe.styx.styx2m.components.ActionButtonStyle
+import moe.styx.styx2m.components.TvAwareActionButton
 import moe.styx.styx2m.misc.pushMediaView
 import moe.styx.styx2m.player.PlayerView
 import moe.styx.styx2m.views.tv.comp.entryToPlay
@@ -168,13 +168,7 @@ class TvMediaDetailView(private val mediaID: String) : Screen {
         val nav = LocalGlobalNavigator.current
         val scrollState = rememberScrollState()
         val preferGerman = remember { settings["prefer-german-metadata", false] }
-        val synopsis = remember(mediaStorage, preferGerman) {
-            if (!mediaStorage.media.synopsisDE.isNullOrBlank() && preferGerman) {
-                mediaStorage.media.synopsisDE
-            } else {
-                mediaStorage.media.synopsisEN
-            }?.removeSomeHTMLTags()
-        }
+        val synopsis = remember(mediaStorage, preferGerman) { mediaStorage.media.localizedSynopsis(preferGerman) }
         val playLabel = remember(mediaStorage, storage.watchedList) { storage.playLabel(mediaStorage) }
 
         Column(
@@ -204,26 +198,49 @@ class TvMediaDetailView(private val mediaID: String) : Screen {
                 }
             }
 
-            TvPrimaryActionButton(playLabel) {
-                val entry = storage.entryToPlay(mediaStorage) ?: return@TvPrimaryActionButton
-                nav.push(PlayerView(entry.GUID, storage.progressFor(entry)))
-            }
-
-            TvSecondaryActionButton("Mark As Watched") {
-                val job = RequestQueue.addMultipleWatched(mediaStorage.entries)
-                sm.screenModelScope.launch {
-                    job.join()
-                    sm.updateData(true).join()
+            TvAwareActionButton(
+                text = playLabel,
+                modifier = Modifier.fillMaxWidth(),
+                isTv = true,
+                focusedBorderColor = MaterialTheme.colorScheme.primaryContainer,
+                unfocusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                focusedBorderWidth = 2.dp,
+                unfocusedBorderWidth = 2.dp,
+                dimUnfocusedOnTv = false,
+                alwaysBold = true,
+                onClick = {
+                    val entry = storage.entryToPlay(mediaStorage) ?: return@TvAwareActionButton
+                    nav.push(PlayerView(entry.GUID, storage.progressFor(entry)))
                 }
-            }
+            )
 
-            TvOutlinedActionButton("Mark As Unwatched") {
-                val job = RequestQueue.removeMultipleWatched(mediaStorage.entries)
-                sm.screenModelScope.launch {
-                    job.join()
-                    sm.updateData(true).join()
+            TvAwareActionButton(
+                text = "Mark As Watched",
+                modifier = Modifier.fillMaxWidth(),
+                isTv = true,
+                style = ActionButtonStyle.Tonal,
+                onClick = {
+                    val job = RequestQueue.addMultipleWatched(mediaStorage.entries)
+                    sm.screenModelScope.launch {
+                        job.join()
+                        sm.updateData(true).join()
+                    }
                 }
-            }
+            )
+
+            TvAwareActionButton(
+                text = "Mark As Unwatched",
+                modifier = Modifier.fillMaxWidth(),
+                isTv = true,
+                style = ActionButtonStyle.Outlined,
+                onClick = {
+                    val job = RequestQueue.removeMultipleWatched(mediaStorage.entries)
+                    sm.screenModelScope.launch {
+                        job.join()
+                        sm.updateData(true).join()
+                    }
+                }
+            )
 
             if (mediaStorage.prequel != null || mediaStorage.sequel != null) {
                 Surface(
@@ -252,69 +269,6 @@ class TvMediaDetailView(private val mediaID: String) : Screen {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-        }
-    }
-
-    @Composable
-    private fun TvPrimaryActionButton(text: String, onClick: () -> Unit) {
-        var isFocused by remember { mutableStateOf(false) }
-
-        Button(
-            onClick = onClick,
-            modifier = Modifier.fillMaxWidth()
-                .onFocusChanged { isFocused = it.isFocused }
-                .border(
-                    2.dp,
-                    if (isFocused) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-                    AppShapes.large
-                )
-                .heightIn(min = 48.dp),
-            shape = AppShapes.large,
-            elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, focusedElevation = 0.dp, pressedElevation = 0.dp)
-        ) {
-            Text(text, fontWeight = FontWeight.SemiBold)
-        }
-    }
-
-    @Composable
-    private fun TvSecondaryActionButton(text: String, onClick: () -> Unit) {
-        var isFocused by remember { mutableStateOf(false) }
-
-        FilledTonalButton(
-            onClick = onClick,
-            modifier = Modifier.fillMaxWidth()
-                .onFocusChanged { isFocused = it.isFocused }
-                .border(
-                    2.dp,
-                    if (isFocused) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-                    AppShapes.large
-                )
-                .heightIn(min = 48.dp),
-            shape = AppShapes.large,
-            elevation = ButtonDefaults.filledTonalButtonElevation(defaultElevation = 0.dp, focusedElevation = 0.dp, pressedElevation = 0.dp)
-        ) {
-            Text(text, fontWeight = if (isFocused) FontWeight.SemiBold else FontWeight.Medium)
-        }
-    }
-
-    @Composable
-    private fun TvOutlinedActionButton(text: String, onClick: () -> Unit) {
-        var isFocused by remember { mutableStateOf(false) }
-
-        OutlinedButton(
-            onClick = onClick,
-            modifier = Modifier.fillMaxWidth()
-                .onFocusChanged { isFocused = it.isFocused }
-                .border(
-                    2.dp,
-                    if (isFocused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                    AppShapes.large
-                )
-                .heightIn(min = 48.dp),
-            shape = AppShapes.large,
-            border = ButtonDefaults.outlinedButtonBorder(enabled = true)
-        ) {
-            Text(text, fontWeight = if (isFocused) FontWeight.SemiBold else FontWeight.Medium)
         }
     }
 }

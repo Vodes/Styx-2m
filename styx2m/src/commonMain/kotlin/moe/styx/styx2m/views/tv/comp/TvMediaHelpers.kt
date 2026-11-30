@@ -15,11 +15,6 @@ internal fun MainDataViewModelStorage.progressFor(entry: MediaEntry): Long {
     return findWatchedEntry(entry).getProgress()
 }
 
-internal fun MainDataViewModelStorage.unwatchedCount(mediaStorage: MediaStorage): Int {
-    val watchedMap = watchedByEntryId
-    return mediaStorage.entries.count { (watchedMap[it.GUID.lowercase()]?.maxProgress ?: 0F) < 85F }
-}
-
 internal fun MainDataViewModelStorage.entryToPlay(mediaStorage: MediaStorage): MediaEntry? {
     if (mediaStorage.entries.isEmpty()) {
         return null

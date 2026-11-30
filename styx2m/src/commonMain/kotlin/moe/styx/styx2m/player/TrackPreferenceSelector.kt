@@ -4,8 +4,7 @@ import moe.styx.common.data.MediaPreferences
 
 data class PlayerLanguagePreferences(
     val preferredAudioLanguages: List<String> = emptyList(),
-    val preferredSubtitleLanguages: List<String> = emptyList(),
-    val preferForcedSubtitles: Boolean = true
+    val preferredSubtitleLanguages: List<String> = emptyList()
 )
 
 data class TrackSelectionInput(

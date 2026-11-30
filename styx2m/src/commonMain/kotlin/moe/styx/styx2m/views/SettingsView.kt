@@ -8,7 +8,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import moe.styx.common.compose.components.AppShapes
@@ -57,30 +59,33 @@ class SettingsView : Screen {
                 Column(Modifier.padding(8.dp).weight(1f).verticalScroll(rememberScrollState(), true)) {
                     ExpandableSettings(
                         "Appearance Settings",
-                        vm!!.appearanceExpanded,
-                        { vm.appearanceExpanded = !vm.appearanceExpanded }) {
+                        vm!!.isExpanded(SettingsSection.Appearance),
+                        { vm.toggle(SettingsSection.Appearance) }) {
                         AppearanceSettings()
                     }
                     ExpandableSettings(
                         "Metadata Settings",
-                        vm.metadataExpanded,
-                        { vm.metadataExpanded = !vm.metadataExpanded }) {
+                        vm.isExpanded(SettingsSection.Metadata),
+                        { vm.toggle(SettingsSection.Metadata) }) {
                         MetadataSettings()
                     }
                     ExpandableSettings(
                         "Tracking Settings",
-                        vm.trackingExpanded,
-                        { vm.trackingExpanded = !vm.trackingExpanded }) {
+                        vm.isExpanded(SettingsSection.Tracking),
+                        { vm.toggle(SettingsSection.Tracking) }) {
                         TrackingSettings()
                     }
-                    ExpandableSettings("App Settings", vm.appExpanded, { vm.appExpanded = !vm.appExpanded; }) {
+                    ExpandableSettings(
+                        "App Settings",
+                        vm.isExpanded(SettingsSection.App),
+                        { vm.toggle(SettingsSection.App) }) {
                         AppSettings()
                     }
                     if (!sizes.isWide) {
                         ExpandableSettings(
                             "Player Settings",
-                            vm.playerExpanded,
-                            { vm.playerExpanded = !vm.playerExpanded; },
+                            vm.isExpanded(SettingsSection.Player),
+                            { vm.toggle(SettingsSection.Player) },
                             false
                         ) {
                             MpvSettings()
@@ -146,48 +151,21 @@ private fun TvSettingsSection(
     }
 }
 
+enum class SettingsSection {
+    Appearance,
+    Metadata,
+    Tracking,
+    App,
+    Player
+}
+
 class SettingsViewModel : ScreenModel {
-    private var _appearanceExpanded = mutableStateOf(true)
-    var appearanceExpanded: Boolean
-        get() = _appearanceExpanded.value
-        set(value) {
-            _appearanceExpanded.value = value
-            allBackingMutables.forEach { if (it != _appearanceExpanded) it.value = false }
-        }
+    var expandedSection by mutableStateOf<SettingsSection?>(SettingsSection.Appearance)
+        private set
 
-    private var _metadataExpanded = mutableStateOf(false)
-    var metadataExpanded: Boolean
-        get() = _metadataExpanded.value
-        set(value) {
-            _metadataExpanded.value = value
-            allBackingMutables.forEach { if (it != _metadataExpanded) it.value = false }
-        }
+    fun isExpanded(section: SettingsSection): Boolean = expandedSection == section
 
-    private var _appExpanded = mutableStateOf(false)
-    var appExpanded: Boolean
-        get() = _appExpanded.value
-        set(value) {
-            _appExpanded.value = value
-            allBackingMutables.forEach { if (it != _appExpanded) it.value = false }
-        }
-
-    private var _playerExpanded = mutableStateOf(false)
-    var playerExpanded: Boolean
-        get() = _playerExpanded.value
-        set(value) {
-            _playerExpanded.value = value
-            allBackingMutables.forEach { if (it != _playerExpanded) it.value = false }
-        }
-
-    private var _trackingExpanded = mutableStateOf(false)
-    var trackingExpanded: Boolean
-        get() = _trackingExpanded.value
-        set(value) {
-            _trackingExpanded.value = value
-            allBackingMutables.forEach { if (it != _trackingExpanded) it.value = false }
-        }
-
-
-    private val allBackingMutables =
-        arrayOf(_metadataExpanded, _appExpanded, _playerExpanded, _appearanceExpanded, _trackingExpanded)
+    fun toggle(section: SettingsSection) {
+        expandedSection = if (expandedSection == section) null else section
+    }
 }

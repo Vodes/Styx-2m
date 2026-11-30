@@ -7,15 +7,13 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
@@ -24,7 +22,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.styx.common.compose.AppContextImpl
 import moe.styx.common.compose.AppContextImpl.appConfig
-import moe.styx.common.compose.components.AppShapes
 import moe.styx.common.compose.http.Endpoints
 import moe.styx.common.compose.http.login
 import moe.styx.common.compose.utils.LocalIsTv
@@ -32,6 +29,7 @@ import moe.styx.common.http.DownloadResult
 import moe.styx.common.http.downloadFileStream
 import moe.styx.common.util.Log
 import moe.styx.common.util.SYSTEMFILES
+import moe.styx.styx2m.components.TvAwareActionButton
 import okio.Path.Companion.toPath
 import java.io.File
 
@@ -64,28 +62,29 @@ actual fun AppUpdateControls(requestedVersion: String?, modifier: Modifier) {
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             variants.forEachIndexed { index, variant ->
-                UpdateButton(
+                TvAwareActionButton(
                     text = "${variant.label}${if (index == 0) " (Recommended)" else ""}",
                     isTv = isTv,
                     enabled = !isBusy,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    scope.launch {
-                        if (!context.canInstallPackages()) {
-                            state = UpdateState.Message("Allow installs from Styx, then tap the update button again.")
-                            context.openUnknownSourcesSettings()
-                            return@launch
-                        }
-                        progressFlow.value = 0
-                        state = UpdateState.Downloading(variant)
-                        val result = withContext(Dispatchers.IO) {
-                            downloadUpdateApk(context, variant, requestedVersion) { progress ->
-                                progressFlow.value = progress
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        scope.launch {
+                            if (!context.canInstallPackages()) {
+                                state = UpdateState.Message("Allow installs from Styx, then tap the update button again.")
+                                context.openUnknownSourcesSettings()
+                                return@launch
                             }
+                            progressFlow.value = 0
+                            state = UpdateState.Downloading(variant)
+                            val result = withContext(Dispatchers.IO) {
+                                downloadUpdateApk(context, variant, requestedVersion) { progress ->
+                                    progressFlow.value = progress
+                                }
+                            }
+                            state = result
                         }
-                        state = result
                     }
-                }
+                )
             }
         }
         when (val current = state) {
@@ -112,59 +111,6 @@ actual fun cleanupDownloadedUpdates() {
             .forEach { SYSTEMFILES.delete(it, false) }
     }.onFailure {
         Log.e("AppUpdater", it) { "Failed to clean downloaded APK updates." }
-    }
-}
-
-@Composable
-private fun UpdateButton(
-    text: String,
-    isTv: Boolean,
-    enabled: Boolean,
-    modifier: Modifier,
-    onClick: () -> Unit
-) {
-    var isFocused by remember { mutableStateOf(false) }
-    val containerColor = MaterialTheme.colorScheme.primary
-    val contentColor = MaterialTheme.colorScheme.onPrimary
-    val resolvedContainerColor = if (isTv && !isFocused) {
-        Color(
-            red = (containerColor.red * 0.82f) + (MaterialTheme.colorScheme.surface.red * 0.18f),
-            green = (containerColor.green * 0.82f) + (MaterialTheme.colorScheme.surface.green * 0.18f),
-            blue = (containerColor.blue * 0.82f) + (MaterialTheme.colorScheme.surface.blue * 0.18f),
-            alpha = 1f
-        )
-    } else {
-        containerColor
-    }
-    val tvModifier = if (isTv) {
-        Modifier
-            .onFocusChanged { isFocused = it.isFocused }
-            .border(
-                if (isFocused) 3.dp else 1.dp,
-                if (isFocused) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline.copy(alpha = 0.24f),
-                AppShapes.large
-            )
-            .heightIn(min = 48.dp)
-    } else {
-        Modifier
-    }
-
-    Button(
-        onClick = onClick,
-        modifier = modifier.then(tvModifier),
-        enabled = enabled,
-        shape = AppShapes.large,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = resolvedContainerColor,
-            contentColor = if (isTv && !isFocused) contentColor.copy(alpha = 0.92f) else contentColor
-        ),
-        elevation = ButtonDefaults.buttonElevation(
-            defaultElevation = 0.dp,
-            focusedElevation = 0.dp,
-            pressedElevation = 0.dp
-        )
-    ) {
-        Text(text, fontWeight = if (isTv && isFocused) FontWeight.SemiBold else FontWeight.Medium)
     }
 }
 

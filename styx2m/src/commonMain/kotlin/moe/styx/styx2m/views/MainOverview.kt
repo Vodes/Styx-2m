@@ -28,10 +28,7 @@ import moe.styx.common.compose.components.misc.OnlineUsersIcon
 import moe.styx.common.compose.http.login
 import moe.styx.common.compose.navigation.*
 import moe.styx.common.compose.settings
-import moe.styx.common.compose.utils.LocalGlobalNavigator
-import moe.styx.common.compose.utils.LocalLayoutSize
-import moe.styx.common.compose.utils.LocalToaster
-import moe.styx.common.compose.utils.ServerStatus
+import moe.styx.common.compose.utils.*
 import moe.styx.common.compose.viewmodels.MainDataViewModel
 import moe.styx.common.compose.viewmodels.OverviewViewModel
 import moe.styx.styx2m.misc.pushMediaView
@@ -81,9 +78,10 @@ class MainOverview : Screen {
         val sm = nav.rememberNavigatorScreenModel("main-vm") { MainDataViewModel() }
 
         val sizes = LocalLayoutSize.current
-        val useRail = sizes.isWide
+        val isTv = LocalIsTv.current
+        val useRail = isTv || sizes.isWide
         val useFloatingBottomNav = !useRail && Platform.current == Platform.IOS
-        val defaultTab = remember { if (settings["favs-startup", false]) Tabs.favsTab else Tabs.seriesTab }
+        val defaultTab = remember(isTv) { if (settings["favs-startup", isTv]) Tabs.favsTab else Tabs.seriesTab }
         LaunchedEffect(Unit) {
             settings["episode-list-index"] = 0
         }
@@ -97,7 +95,11 @@ class MainOverview : Screen {
                     nav.push(AboutView())
                 },
                 actions = {
-                    OverviewLoadingIndicator(sm = sm, minWidth = 20.dp, maxWidth = 40.dp)
+                    OverviewLoadingIndicator(
+                        sm = sm,
+                        minWidth = if (isTv) 26.dp else 20.dp,
+                        maxWidth = if (isTv) 60.dp else 40.dp
+                    )
                     if (overviewSm.isOffline == true) {
                         IconButtonWithTooltip(Icons.Filled.CloudOff, ServerStatus.getLastKnownText()) {}
                     }
@@ -132,8 +134,11 @@ class MainOverview : Screen {
             ) {
                 Box(Modifier.fillMaxSize()) {
                     if (useRail) {
-                        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.Top) {
-                            SideNavRail(nav, sizes.isLandScape)
+                        Row(
+                            Modifier.fillMaxSize().then(if (isTv) Modifier.padding(0.dp, 0.dp, 10.dp, 10.dp) else Modifier),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            SideNavRail(nav, isTv || sizes.isLandScape)
                             CurrentTab()
                         }
                     } else {

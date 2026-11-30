@@ -16,7 +16,7 @@ import moe.styx.common.compose.components.anime.MediaGenreListing
 import moe.styx.common.compose.components.anime.MediaRelations
 import moe.styx.common.compose.components.anime.StupidImageNameArea
 import moe.styx.common.compose.components.misc.ExpandableText
-import moe.styx.common.compose.extensions.removeSomeHTMLTags
+import moe.styx.common.compose.extensions.localizedSynopsis
 import moe.styx.common.compose.navigation.Navigator
 import moe.styx.common.compose.settings
 import moe.styx.common.compose.utils.LayoutSizes
@@ -33,21 +33,28 @@ fun MetadataArea(
     layoutSizes: LayoutSizes
 ) = Column {
     StupidImageNameArea(mediaStorage, nameImageModifier, requiredMaxHeight = 535.dp)
+    AboutAndRelations(mediaStorage, nav, layoutSizes)
+}
+
+@Composable
+fun AboutAndRelations(
+    mediaStorage: MediaStorage,
+    nav: Navigator,
+    layoutSizes: LayoutSizes,
+    onRelationClick: (Media) -> Unit = { nav.pushMediaView(it, true) }
+) {
     AboutView(mediaStorage.media, layoutSizes)
 
     if (mediaStorage.hasSequel() || mediaStorage.hasPrequel()) {
         HorizontalDivider(Modifier.fillMaxWidth().padding(10.dp, 4.dp, 10.dp, 5.dp), thickness = 2.dp)
-        MediaRelations(mediaStorage) { nav.pushMediaView(it, true) }
+        MediaRelations(mediaStorage, onClick = onRelationClick)
     }
 }
 
 @Composable
 fun AboutView(media: Media, layoutSizes: LayoutSizes) {
     val preferGerman = remember { settings["prefer-german-metadata", false] }
-    val cleanSynopsis = remember(media, preferGerman) {
-        val raw = if (!media.synopsisDE.isNullOrBlank() && preferGerman) media.synopsisDE else media.synopsisEN
-        raw?.takeIf { it.isNotBlank() }?.removeSomeHTMLTags()
-    }
+    val cleanSynopsis = remember(media, preferGerman) { media.localizedSynopsis(preferGerman) }
     Text("About", Modifier.padding(6.dp, 2.dp), style = MaterialTheme.typography.titleLarge)
     MediaGenreListing(media)
     if (!cleanSynopsis.isNullOrBlank()) {
@@ -59,53 +66,3 @@ fun AboutView(media: Media, layoutSizes: LayoutSizes) {
         }
     }
 }
-
-//@Composable
-//fun StupidImageNameArea(
-//    mediaStorage: MediaStorage,
-//    modifier: Modifier = Modifier,
-//    dynamicMaxWidth: Dp = 760.dp,
-//    requiredWidth: Dp = 385.dp,
-//    requiredHeight: Dp = 535.dp,
-//    otherContent: @Composable () -> Unit = {}
-//) {
-//    val (media, img) = mediaStorage.media to mediaStorage.image
-//    val painter = img?.getPainter()
-//    BoxWithConstraints(modifier) {
-//        val width = this.maxWidth
-//        Row(Modifier.align(Alignment.TopStart).height(IntrinsicSize.Max).fillMaxWidth()) {
-//            if (width <= dynamicMaxWidth)
-//                BigScalingCardImage(
-//                    painter,
-//                    Modifier.fillMaxWidth().weight(1f, false),
-//                    cardModifier = Modifier.requiredHeightIn(150.dp, 500.dp).aspectRatio(0.71F)
-//                )
-//            else {
-//                // Theoretical max size that should be reached at this window width
-//                // Just force to not have layout spacing issues lmao
-//                BigScalingCardImage(painter, Modifier.fillMaxHeight(), cardModifier = Modifier.aspectRatio(0.71F))
-//            }
-//            Column(Modifier.fillMaxWidth().weight(1f, true)) {
-//                MediaNameListing(media, Modifier.align(Alignment.Start))
-//                otherContent()
-//            }
-//        }
-//    }
-//}
-//
-//@Composable
-//fun BigScalingCardImage(image: Resource<Painter>?, modifier: Modifier = Modifier, cardModifier: Modifier = Modifier) {
-//    Column(modifier) {
-//        ElevatedCard(
-//            cardModifier.align(Alignment.Start).padding(12.dp),
-//        ) {
-//            if (image != null)
-//                KamelImage(
-//                    { image },
-//                    contentDescription = "Thumbnail",
-//                    modifier = Modifier.padding(2.dp).clip(AppShapes.small),
-//                    contentScale = ContentScale.FillBounds
-//                )
-//        }
-//    }
-//}

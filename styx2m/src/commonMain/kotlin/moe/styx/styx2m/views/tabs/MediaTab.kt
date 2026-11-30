@@ -77,12 +77,19 @@ class MediaTab(private val movies: Boolean = false, private val favourites: Bool
             filtered.getDistinctCategories(storage.categoryList)
         }
         val initialState = remember(searchStore) { runBlocking { searchStore.get() ?: SearchState() } }
+        val previousSearch = remember(searchStore) { arrayOfNulls<MediaSearch>(1) }
         val mediaSearch = remember(searchStore, initialState, availableGenres, availableCategories, favourites) {
-            MediaSearch(searchStore, initialState, availableGenres, availableCategories, favourites)
+            MediaSearch(
+                searchStore,
+                previousSearch[0]?.currentState ?: initialState,
+                availableGenres,
+                availableCategories,
+                favourites
+            ).also { previousSearch[0] = it }
         }
         barWithListComp(
             mediaSearch,
-            initialState,
+            mediaSearch.currentState,
             storage,
             filtered,
             useList,

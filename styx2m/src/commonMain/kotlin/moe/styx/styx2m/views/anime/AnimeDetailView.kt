@@ -26,7 +26,7 @@ import moe.styx.common.compose.settings
 import moe.styx.common.compose.utils.LocalGlobalNavigator
 import moe.styx.common.compose.utils.LocalLayoutSize
 import moe.styx.common.compose.viewmodels.MainDataViewModel
-import moe.styx.common.extension.eqI
+import moe.styx.common.data.MediaEntry
 import moe.styx.styx2m.components.MetadataArea
 import moe.styx.styx2m.misc.getProgress
 import moe.styx.styx2m.player.PlayerView
@@ -55,13 +55,14 @@ class AnimeDetailView(private val mediaID: String) : Screen {
                     .debounce(400L).collectLatest { settings["episode-list-index"] = it }
             }
             val sizes = LocalLayoutSize.current
+            val onPlay: (MediaEntry) -> String = { entry ->
+                nav.push(PlayerView(entry.GUID, storage.watchedByEntryId[entry.GUID.lowercase()].getProgress()))
+                ""
+            }
             ElevatedCard(Modifier.padding(2.dp).fillMaxSize()) {
                 if (!sizes.isWide) {
                     Column {
-                        EpisodeList(storage, mediaStorage, showSelection, null, listState, onPlay = {
-                            nav.push(PlayerView(it.GUID, storage.watchedList.find { wat -> wat.entryID eqI it.GUID }.getProgress()))
-                            ""
-                        }) {
+                        EpisodeList(storage, mediaStorage, showSelection, null, listState, onPlay = onPlay) {
                             MetadataArea(mediaStorage, nav, layoutSizes = sizes)
                             HorizontalDivider(Modifier.fillMaxWidth().padding(10.dp, 8.dp), thickness = 3.dp)
                         }
@@ -74,10 +75,7 @@ class AnimeDetailView(private val mediaID: String) : Screen {
                         }
                         VerticalDivider(Modifier.padding(2.dp, 8.dp).fillMaxHeight().width(3.dp))
                         Column(Modifier.weight(0.5F)) {
-                            EpisodeList(storage, mediaStorage, showSelection, null, listState, onPlay = {
-                                nav.push(PlayerView(it.GUID, storage.watchedList.find { wat -> wat.entryID eqI it.GUID }.getProgress()))
-                                ""
-                            })
+                            EpisodeList(storage, mediaStorage, showSelection, null, listState, onPlay = onPlay)
                         }
                     }
                 }

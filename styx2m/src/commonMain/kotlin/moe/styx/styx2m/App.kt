@@ -31,7 +31,6 @@ import moe.styx.styx2m.player.PlayerView
 import moe.styx.styx2m.theme.AppTheme
 import moe.styx.styx2m.theme.LocalThemeIsDark
 import moe.styx.styx2m.views.MainOverview
-import moe.styx.styx2m.views.tv.TvAnimeOverview
 import kotlin.math.roundToInt
 
 @Composable
@@ -58,7 +57,7 @@ internal fun App() = AppTheme {
             val darkState = LocalThemeIsDark.current
             val toasterState = rememberToasterState()
             Toaster(toasterState, modifier = Modifier.padding(0.dp, 0.dp, 0.dp, 38.dp), darkTheme = darkState.value, richColors = true)
-            Navigator(if (isTv) TvAnimeOverview() else MainOverview()) { navigator ->
+            Navigator(MainOverview()) { navigator ->
                 CompositionLocalProvider(
                     LocalDensity provides appDensity,
                     LocalGlobalNavigator provides navigator,

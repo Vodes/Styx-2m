@@ -16,10 +16,9 @@ import moe.styx.common.compose.components.misc.Toggles
 import moe.styx.common.compose.components.misc.Toggles.settingsContainer
 import moe.styx.common.compose.settings
 import moe.styx.common.compose.utils.*
-import moe.styx.styx2m.misc.save
 
 
-val hwDecoding = """
+private val hwDecoding = """
         Use your GPU to decode the video. Both faster and more efficient.
         Leave on if at all possible and not causing issues.
         Copy is the same as yes but with copying the frame back to ram first.
@@ -139,7 +138,7 @@ fun MpvSettings() {
                 Text("Performance / Quality", Modifier.padding(10.dp, 7.dp), style = MaterialTheme.typography.titleLarge)
                 Toggles.ContainerSwitch(
                     "Hardware Decoding",
-                    hwDecoding,
+                    MpvDesc.hwDecoding,
                     value = preferences.hwDecoding,
                 ) { preferences = preferences.copy(hwDecoding = it).save() }
                 Spacer(Modifier.height(3.dp))

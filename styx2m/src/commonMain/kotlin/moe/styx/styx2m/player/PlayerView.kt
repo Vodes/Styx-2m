@@ -5,6 +5,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.Lifecycle
 import io.github.hristogochev.vortex.screen.ScreenTransition
 import kotlinx.coroutines.flow.combine
+import moe.styx.common.compose.extensions.findNext
+import moe.styx.common.compose.extensions.findPrevious
 import moe.styx.common.compose.extensions.joinAndSyncProgress
 import moe.styx.common.compose.lifecycle.ObserveLifecycleEvents
 import moe.styx.common.compose.navigation.Screen
@@ -19,8 +21,6 @@ import moe.styx.common.data.MediaActivity
 import moe.styx.common.extension.eqI
 import moe.styx.common.extension.toBoolean
 import moe.styx.styx2m.misc.KeepScreenOn
-import moe.styx.styx2m.misc.findNext
-import moe.styx.styx2m.misc.findPrevious
 import moe.styx.styx2m.misc.updateWatchedForID
 import moe.styx.styx2m.player.touch.TouchPlayerContent
 import moe.styx.styx2m.player.tv.TvPlayerContent

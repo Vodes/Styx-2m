@@ -23,13 +23,8 @@ import moe.styx.styx2m.views.settings.cleanupDownloadedUpdates
 private val deviceAppConfig: AppConfig by lazy { fetchDeviceAppConfig(AppContextImpl.get()) }
 
 class AndroidApp : Application() {
-    companion object {
-        lateinit var INSTANCE: AndroidApp
-    }
-
     override fun onCreate() {
         super.onCreate()
-        INSTANCE = this
         AppContextImpl.setUp(this)
         launchThreaded {
             cleanupDownloadedUpdates()

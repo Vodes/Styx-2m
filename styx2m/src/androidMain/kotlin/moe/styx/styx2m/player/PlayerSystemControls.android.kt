@@ -190,7 +190,7 @@ actual fun PlayerMediaSessionEffect(
             PlaybackStatus.Paused -> PlaybackState.STATE_PAUSED
             PlaybackStatus.Buffering, PlaybackStatus.Seeking -> PlaybackState.STATE_BUFFERING
             PlaybackStatus.EOF -> PlaybackState.STATE_STOPPED
-            PlaybackStatus.Idle, PlaybackStatus.Ready -> PlaybackState.STATE_NONE
+            PlaybackStatus.Idle -> PlaybackState.STATE_NONE
         }
         val speed = if (playbackStatus is PlaybackStatus.Playing) 1.0f else 0.0f
         var actions = PlaybackState.ACTION_PLAY or

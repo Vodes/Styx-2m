@@ -31,8 +31,8 @@ import moe.styx.common.compose.components.AppShapes
 import moe.styx.common.compose.components.search.MediaSearch
 import moe.styx.common.compose.extensions.clickableNoIndicator
 import moe.styx.common.compose.extensions.getPainter
+import moe.styx.common.compose.extensions.localizedSynopsis
 import moe.styx.common.compose.extensions.readableSize
-import moe.styx.common.compose.extensions.removeSomeHTMLTags
 import moe.styx.common.compose.settings
 import moe.styx.common.compose.utils.LocalGlobalNavigator
 import moe.styx.common.compose.viewmodels.ListPosViewModel
@@ -82,16 +82,7 @@ fun TvMediaBrowser(
     val listState = rememberLazyListState(initialListItemIndex, listPosViewModel.scrollOffset)
     val imageById = storage.imageById
     val entriesByMediaId = storage.entriesByMediaId
-    val unseenCountByMediaId = remember(showUnseen, storage.entryList, storage.watchedList) {
-        if (!showUnseen) {
-            emptyMap()
-        } else {
-            val watchedByEntryId = storage.watchedByEntryId
-            entriesByMediaId.mapValues { (_, entries) ->
-                entries.count { (watchedByEntryId[it.GUID.lowercase()]?.maxProgress ?: 0F) < 85F }
-            }
-        }
-    }
+    val unseenCountByMediaId = if (showUnseen) storage.unseenCountByMediaId else emptyMap()
     val focusRequesters = remember(mediaIds) {
         List(mediaList.size) { FocusRequester() }
     }
@@ -286,13 +277,7 @@ private fun TvMediaListItem(
     onOpen: () -> Unit
 ) {
     var hasFocus by remember { mutableStateOf(false) }
-    val synopsis = remember(media, preferGerman) {
-        if (!media.synopsisDE.isNullOrBlank() && preferGerman) {
-            media.synopsisDE
-        } else {
-            media.synopsisEN
-        }?.removeSomeHTMLTags()
-    }
+    val synopsis = remember(media, preferGerman) { media.localizedSynopsis(preferGerman) }
     val genresLabel = remember(media.genres) {
         media.genres?.split(",")
             ?.asSequence()

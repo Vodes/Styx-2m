@@ -100,16 +100,7 @@ private fun MediaGrid(
     val bottomPadding = mainBottomScrollPadding(sizes, 7.dp)
     val columns = remember(sizes) { getGridCells(sizes) }
     val imageById = storage.imageById
-    val unseenCountByMediaId = remember(showUnseen, storage.entryList, storage.watchedList) {
-        if (!showUnseen) {
-            emptyMap()
-        } else {
-            val watchedByEntryId = storage.watchedByEntryId
-            storage.entriesByMediaId.mapValues { (_, entries) ->
-                entries.count { (watchedByEntryId[it.GUID.lowercase()]?.maxProgress ?: 0F) < 85F }
-            }
-        }
-    }
+    val unseenCountByMediaId = if (showUnseen) storage.unseenCountByMediaId else emptyMap()
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }.collect { inProgress ->
             if (!inProgress) {
