@@ -447,7 +447,8 @@ internal fun TvPlayerCompactButton(
             modifier = Modifier.size(16.dp),
             tint = when {
                 !enabled -> darkScheme.onSurface.copy(alpha = 0.35f)
-                highlighted || isFocused -> MaterialTheme.colorScheme.primary
+                isFocused -> darkScheme.onPrimaryContainer
+                highlighted -> darkScheme.primary
                 else -> darkScheme.onSurface
             }
         )
@@ -474,29 +475,34 @@ internal fun TvPlayerActionSurface(
     val baseModifier = if (focusRequester != null) modifier.focusRequester(focusRequester) else modifier
 
     val scale by animateFloatAsState(
-        targetValue = if (isFocused && enabled) 1.015f else 1.0f,
+        targetValue = if (isFocused && enabled) 1.025f else 1.0f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
         label = "tvSurfaceScale"
     )
     val bgColor by animateColorAsState(
         targetValue = when {
             !enabled -> darkScheme.surface.copy(alpha = 0.44f)
-            isFocused -> darkScheme.primaryContainer.copy(alpha = 0.22f)
-            highlighted -> darkScheme.primary.copy(alpha = 0.10f)
-            else -> darkScheme.surface.copy(alpha = 0.72f)
+            isFocused -> darkScheme.primaryContainer
+            highlighted -> darkScheme.surfaceContainerHigh.copy(alpha = 0.78f)
+            else -> darkScheme.surface.copy(alpha = 0.55f)
         },
         animationSpec = tween(140),
         label = "tvSurfaceBg"
     )
     val borderColor by animateColorAsState(
         targetValue = when {
-            !enabled -> darkScheme.outline.copy(alpha = 0.2f)
+            !enabled -> darkScheme.outline.copy(alpha = 0.18f)
             isFocused -> darkScheme.primary
-            highlighted -> darkScheme.primary.copy(alpha = 0.55f)
-            else -> darkScheme.outline.copy(alpha = 0.24f)
+            highlighted -> darkScheme.outlineVariant.copy(alpha = 0.42f)
+            else -> darkScheme.outline.copy(alpha = 0.20f)
         },
         animationSpec = tween(140),
         label = "tvSurfaceBorder"
+    )
+    val borderWidth by animateDpAsState(
+        targetValue = if (isFocused && enabled) 2.dp else 1.dp,
+        animationSpec = tween(140),
+        label = "tvSurfaceBorderW"
     )
 
     Surface(
@@ -518,10 +524,10 @@ internal fun TvPlayerActionSurface(
             )
             .focusable(enabled = enabled, interactionSource = interactionSource)
             .clickableNoIndicator(enabled = enabled) { onClick() }
-            .border(1.25.dp, borderColor, AppShapes.large),
+            .border(borderWidth, borderColor, AppShapes.large),
         shape = AppShapes.large,
         color = bgColor,
-        tonalElevation = if (isFocused) 3.dp else 1.dp
+        tonalElevation = if (isFocused) 4.dp else 1.dp
     ) {
         Box(
             modifier = if (fillWidth) Modifier.fillMaxWidth().padding(horizontal = 1.dp) else Modifier.wrapContentSize(),

@@ -204,21 +204,31 @@ private fun TvTrackOptionRow(
         onLeft = onMoveLeft,
         onRight = onMoveRight,
         onClick = onSelect
-    ) { _ ->
+    ) { isFocused ->
+        val primaryTextColor = when {
+            isFocused -> darkScheme.onPrimaryContainer
+            else -> darkScheme.onSurface
+        }
+        val secondaryTextColor = when {
+            isFocused -> darkScheme.onPrimaryContainer.copy(alpha = 0.78f)
+            else -> darkScheme.onSurfaceVariant
+        }
+        val checkTint = if (isFocused) darkScheme.onPrimaryContainer else darkScheme.primary
+
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (leadingIcon != null) {
-                Icon(leadingIcon, contentDescription = null, modifier = Modifier.size(18.dp), tint = darkScheme.onSurfaceVariant)
+                Icon(leadingIcon, contentDescription = null, modifier = Modifier.size(18.dp), tint = secondaryTextColor)
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     label,
                     style = MaterialTheme.typography.bodySmall,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (selected) darkScheme.primary else darkScheme.onSurface,
+                    fontWeight = if (isFocused || selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = primaryTextColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -226,7 +236,7 @@ private fun TvTrackOptionRow(
                     Text(
                         metadata,
                         style = MaterialTheme.typography.labelSmall,
-                        color = darkScheme.onSurfaceVariant,
+                        color = secondaryTextColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -237,7 +247,7 @@ private fun TvTrackOptionRow(
                     Icons.Default.Done,
                     contentDescription = "Selected",
                     modifier = Modifier.size(18.dp),
-                    tint = darkScheme.primary
+                    tint = checkTint
                 )
             }
         }

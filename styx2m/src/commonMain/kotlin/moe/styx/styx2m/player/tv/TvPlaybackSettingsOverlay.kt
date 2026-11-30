@@ -163,6 +163,17 @@ private fun TvSettingRow(
         onRight = onRight,
         onClick = onClick
     ) { isFocused ->
+        val iconTint = when {
+            isFocused -> darkScheme.onPrimaryContainer
+            highlighted -> darkScheme.primary
+            else -> darkScheme.onSurfaceVariant
+        }
+        val labelColor = if (isFocused) darkScheme.onPrimaryContainer else darkScheme.onSurface
+        val valueColor = when {
+            isFocused -> darkScheme.onPrimaryContainer
+            highlighted -> darkScheme.primary
+            else -> darkScheme.onSurfaceVariant
+        }
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -172,19 +183,20 @@ private fun TvSettingRow(
                 imageVector = icon,
                 contentDescription = null,
                 modifier = Modifier.size(18.dp),
-                tint = if (isFocused || highlighted) darkScheme.primary else darkScheme.onSurfaceVariant
+                tint = iconTint
             )
             Text(
                 text = label,
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyMedium,
-                color = darkScheme.onSurface
+                fontWeight = if (isFocused) FontWeight.SemiBold else FontWeight.Normal,
+                color = labelColor
             )
             Text(
                 text = valueText,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
-                color = if (isFocused || highlighted) darkScheme.primary else darkScheme.onSurfaceVariant
+                color = valueColor
             )
         }
     }

@@ -15,7 +15,9 @@ import moe.styx.common.compose.viewmodels.MediaStorage
 import moe.styx.common.data.MediaEntry
 import moe.styx.common.extension.toBoolean
 import moe.styx.styx2m.player.*
+import kotlin.math.abs
 import kotlin.math.roundToLong
+import kotlin.math.sign
 
 private enum class ActiveTouchSheet {
     NONE,
@@ -221,9 +223,12 @@ internal fun TouchPlayerContent(
                         val duration = mediaPlayer.fileLength.value
                         if (duration <= 0L) return@touchPlayerGestures
                         horizontalSeekFraction += fractionDelta
-                        // Relative window across full width: ~90s for 24m episodes, scaling up to 150s for movies.
-                        val seekSpanSeconds = (duration * 0.065f).coerceIn(60f, 150f).coerceAtMost(duration.toFloat())
-                        val rawDelta = (horizontalSeekFraction * seekSpanSeconds).roundToLong()
+                        // Gentle quadratic ramp: precise for short drags (~9s at 10% width),
+                        // smoothly accelerating to multi-minute jumps across the full width.
+                        val baseSpanSeconds = (duration * 0.055f).coerceIn(50f, 120f).coerceAtMost(duration.toFloat())
+                        val absF = abs(horizontalSeekFraction)
+                        val curved = sign(horizontalSeekFraction) * (absF + 1.8f * absF * absF)
+                        val rawDelta = (curved * baseSpanSeconds).roundToLong()
                         val target = clampSeek(horizontalSeekStartSeconds + rawDelta)
                         horizontalSeek = HorizontalSeekState(
                             targetSeconds = target,
