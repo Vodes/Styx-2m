@@ -14,9 +14,11 @@ import moe.styx.common.compose.settings
 import moe.styx.common.compose.viewmodels.MediaStorage
 import moe.styx.common.data.MediaEntry
 import moe.styx.common.extension.toBoolean
+import moe.styx.styx2m.components.player.activeChapterAt
 import moe.styx.styx2m.misc.secondsDurationString
 import moe.styx.styx2m.player.*
 import kotlin.math.abs
+import kotlin.math.roundToLong
 
 private enum class ActiveTouchSheet {
     NONE,
@@ -78,6 +80,10 @@ internal fun TouchPlayerContent(
     var swipeStartValue by remember { mutableFloatStateOf(0.5f) }
     var swipeCurrentValue by remember { mutableFloatStateOf(0.5f) }
 
+    var horizontalSeek by remember { mutableStateOf<HorizontalSeekState?>(null) }
+    var horizontalSeekStartSeconds by remember { mutableLongStateOf(0L) }
+    var horizontalSeekFraction by remember { mutableFloatStateOf(0f) }
+
     var clockTick by remember { mutableIntStateOf(0) }
 
     fun bumpControlsTimer() {
@@ -85,8 +91,9 @@ internal fun TouchPlayerContent(
     }
 
     fun clampSeek(target: Long): Long {
-        if (playerState.fileLength <= 0L) return target.coerceAtLeast(0L)
-        return target.coerceIn(0L, (playerState.fileLength - 1L).coerceAtLeast(0L))
+        val duration = mediaPlayer.fileLength.value
+        if (duration <= 0L) return target.coerceAtLeast(0L)
+        return target.coerceIn(0L, (duration - 1L).coerceAtLeast(0L))
     }
 
     // Keep clock & finish time fresh while HUD is visible.
@@ -109,8 +116,8 @@ internal fun TouchPlayerContent(
     }
 
     // Auto-hide HUD after timeout unless scrubbing or a sheet is open.
-    LaunchedEffect(controlsVisible, controlsInteractionTick, activeSheet, scrubSeconds, isLocked) {
-        if (!controlsVisible || isLocked || activeSheet != ActiveTouchSheet.NONE || scrubSeconds != null) {
+    LaunchedEffect(controlsVisible, controlsInteractionTick, activeSheet, scrubSeconds, horizontalSeek, isLocked) {
+        if (!controlsVisible || isLocked || activeSheet != ActiveTouchSheet.NONE || scrubSeconds != null || horizontalSeek != null) {
             return@LaunchedEffect
         }
         delay(4000L)
@@ -148,7 +155,7 @@ internal fun TouchPlayerContent(
         )
     }
 
-    val effectivePos = scrubSeconds ?: playerState.progress
+    val effectivePos = horizontalSeek?.targetSeconds ?: scrubSeconds ?: playerState.progress
     val remainingSeconds = (playerState.fileLength - effectivePos).coerceAtLeast(0L)
     val currentClock = remember(clockTick, controlsVisible) { currentClockTimeString(0L) }
     val finishClock = remember(clockTick, controlsVisible, remainingSeconds, playerState.fileLength) {
@@ -180,7 +187,7 @@ internal fun TouchPlayerContent(
                     },
                     onDoubleTapLeft = {
                         val step = -5L
-                        val target = clampSeek(playerState.progress + step)
+                        val target = clampSeek(mediaPlayer.progress.value + step)
                         mediaPlayer.seek(target)
                         accumulatedSeekDelta = if (seekFeedbackDirection == -1) accumulatedSeekDelta + step else step
                         seekFeedbackDirection = -1
@@ -190,7 +197,7 @@ internal fun TouchPlayerContent(
                     },
                     onDoubleTapRight = {
                         val step = 10L
-                        val target = clampSeek(playerState.progress + step)
+                        val target = clampSeek(mediaPlayer.progress.value + step)
                         mediaPlayer.seek(target)
                         accumulatedSeekDelta = if (seekFeedbackDirection == 1) accumulatedSeekDelta + step else step
                         seekFeedbackDirection = 1
@@ -199,8 +206,8 @@ internal fun TouchPlayerContent(
                         if (controlsVisible) bumpControlsTimer()
                     },
                     onSpeedBoostStart = {
-                        if (mediaPlayer.capabilities.supportsPlaybackSpeed && playbackStatus is PlaybackStatus.Playing) {
-                            speedBeforeBoost = playbackSpeed
+                        if (mediaPlayer.capabilities.supportsPlaybackSpeed && mediaPlayer.playbackStatus.value is PlaybackStatus.Playing) {
+                            speedBeforeBoost = mediaPlayer.playbackSpeed.value
                             isSpeedBoostActive = true
                             mediaPlayer.setPlaybackSpeed(2.0f)
                         }
@@ -231,6 +238,39 @@ internal fun TouchPlayerContent(
                     },
                     onVerticalSwipeEnd = {
                         swipeIndicator = null
+                    },
+                    onHorizontalSwipeStart = {
+                        val currentPos = mediaPlayer.progress.value
+                        horizontalSeekStartSeconds = currentPos
+                        horizontalSeekFraction = 0f
+                        horizontalSeek = HorizontalSeekState(
+                            targetSeconds = currentPos,
+                            deltaSeconds = 0L,
+                            chapterTitle = activeChapterAt(mediaPlayer.chapters.value, currentPos)?.title
+                        )
+                    },
+                    onHorizontalSwipeDelta = { fractionDelta ->
+                        val duration = mediaPlayer.fileLength.value
+                        if (duration <= 0L) return@touchPlayerGestures
+                        horizontalSeekFraction += fractionDelta
+                        // Relative window across full width: ~90s for 24m episodes, scaling up to 150s for movies.
+                        val seekSpanSeconds = (duration * 0.065f).coerceIn(60f, 150f).coerceAtMost(duration.toFloat())
+                        val rawDelta = (horizontalSeekFraction * seekSpanSeconds).roundToLong()
+                        val target = clampSeek(horizontalSeekStartSeconds + rawDelta)
+                        horizontalSeek = HorizontalSeekState(
+                            targetSeconds = target,
+                            deltaSeconds = target - horizontalSeekStartSeconds,
+                            chapterTitle = activeChapterAt(mediaPlayer.chapters.value, target)?.title
+                        )
+                    },
+                    onHorizontalSwipeEnd = { cancelled ->
+                        val finalSeek = horizontalSeek
+                        horizontalSeek = null
+                        horizontalSeekFraction = 0f
+                        if (!cancelled && finalSeek != null && finalSeek.deltaSeconds != 0L) {
+                            mediaPlayer.seek(finalSeek.targetSeconds)
+                            if (controlsVisible) bumpControlsTimer()
+                        }
                     }
                 )
         )
@@ -259,10 +299,11 @@ internal fun TouchPlayerContent(
                 showRemainingTime = showRemainingTime,
                 currentClock = currentClock,
                 finishClock = finishClock,
-                scrubPositionSeconds = scrubSeconds,
+                scrubPositionSeconds = horizontalSeek?.targetSeconds ?: scrubSeconds,
                 isSpeedBoostActive = isSpeedBoostActive,
                 seekFeedback = seekFeedback,
-                swipeIndicator = swipeIndicator
+                swipeIndicator = swipeIndicator,
+                horizontalSeek = horizontalSeek
             ),
             onUserInteraction = ::bumpControlsTimer,
             onBack = { nav.pop() },

@@ -57,6 +57,12 @@ data class SwipeIndicatorState(
     val level: Float
 )
 
+data class HorizontalSeekState(
+    val targetSeconds: Long,
+    val deltaSeconds: Long,
+    val chapterTitle: String? = null
+)
+
 data class TouchPlayerUiState(
     val title: String,
     val subtitle: String? = null,
@@ -82,6 +88,7 @@ data class TouchPlayerUiState(
     val isSpeedBoostActive: Boolean = false,
     val seekFeedback: SeekFeedbackState? = null,
     val swipeIndicator: SwipeIndicatorState? = null,
+    val horizontalSeek: HorizontalSeekState? = null,
     val allowOverlayChrome: Boolean = true
 )
 
@@ -357,6 +364,23 @@ fun TouchPlayerOverlay(
         ) {
             state.swipeIndicator?.let { indicator ->
                 SwipeLevelIndicator(indicator = indicator)
+            }
+        }
+
+        // Horizontal swipe-seek preview pill (visible even when HUD is hidden)
+        AnimatedVisibility(
+            visible = state.horizontalSeek != null,
+            enter = fadeIn(tween(110)),
+            exit = fadeOut(tween(120)),
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(bottom = 16.dp)
+        ) {
+            state.horizontalSeek?.let { seek ->
+                HorizontalSeekIndicator(
+                    seek = seek,
+                    durationSeconds = state.durationSeconds
+                )
             }
         }
     }
@@ -901,6 +925,86 @@ private fun SwipeLevelIndicator(indicator: SwipeIndicatorState) {
                     fontFeatureSettings = "tnum"
                 )
             )
+        }
+    }
+}
+
+@Composable
+private fun HorizontalSeekIndicator(
+    seek: HorizontalSeekState,
+    durationSeconds: Long
+) {
+    val progressFraction = if (durationSeconds > 0L) {
+        (seek.targetSeconds.toFloat() / durationSeconds.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val deltaLabel = when {
+        seek.deltaSeconds > 0L -> "+${seek.deltaSeconds.secondsDurationString()}"
+        seek.deltaSeconds < 0L -> "-${(-seek.deltaSeconds).secondsDurationString()}"
+        else -> "±00:00"
+    }
+
+    Surface(
+        shape = AppShapes.large,
+        color = Color(0xFF0E1318).copy(alpha = 0.88f),
+        border = BorderStroke(1.dp, darkScheme.primary.copy(alpha = 0.42f))
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = seek.targetSeconds.secondsDurationString(),
+                    style = TextStyle(
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        fontFeatureSettings = "tnum"
+                    )
+                )
+                Text(
+                    text = deltaLabel,
+                    style = TextStyle(
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = darkScheme.primary,
+                        fontFeatureSettings = "tnum"
+                    )
+                )
+            }
+            if (!seek.chapterTitle.isNullOrBlank()) {
+                Text(
+                    text = seek.chapterTitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.78f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (durationSeconds > 0L) {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .width(140.dp)
+                        .height(3.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.22f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(progressFraction)
+                            .clip(CircleShape)
+                            .background(darkScheme.primary)
+                    )
+                }
+            }
         }
     }
 }

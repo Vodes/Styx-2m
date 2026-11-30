@@ -27,12 +27,16 @@ fun Modifier.touchPlayerGestures(
     onSpeedBoostEnd: () -> Unit,
     onVerticalSwipeStart: (SwipeGestureType) -> Unit,
     onVerticalSwipeDelta: (SwipeGestureType, Float) -> Unit,
-    onVerticalSwipeEnd: () -> Unit
+    onVerticalSwipeEnd: () -> Unit,
+    onHorizontalSwipeStart: () -> Unit = {},
+    onHorizontalSwipeDelta: (Float) -> Unit = {},
+    onHorizontalSwipeEnd: (Boolean) -> Unit = {}
 ): Modifier = pointerInput(isLocked) {
     val touchSlop = viewConfiguration.touchSlop
     val longPressTimeoutMs = 380L
     val doubleTapTimeoutMs = 230L
     val verticalDeadzonePx = 36.dp.toPx()
+    val horizontalEdgeDeadzonePx = 32.dp.toPx()
 
     var pendingSingleTapJob: Job? = null
     var lastTapTimeMs = 0L
@@ -45,6 +49,7 @@ fun Modifier.touchPlayerGestures(
         val height = size.height.toFloat().coerceAtLeast(1f)
         val isLeftSide = downPos.x < (width / 2f)
         val inVerticalDeadzone = downPos.y < verticalDeadzonePx || downPos.y > (height - verticalDeadzonePx)
+        val inHorizontalEdgeDeadzone = downPos.x < horizontalEdgeDeadzonePx || downPos.x > (width - horizontalEdgeDeadzonePx)
 
         if (isLocked) {
             var moved = false
@@ -67,6 +72,7 @@ fun Modifier.touchPlayerGestures(
         var mode = GestureMode.PENDING
         var swipeType: SwipeGestureType? = null
         var speedBoostActive = false
+        var horizontalCancelled = false
         var totalDx = 0f
         var totalDy = 0f
 
@@ -92,6 +98,9 @@ fun Modifier.touchPlayerGestures(
                 // Multi-touch cancels single-finger gesture detection cleanly.
                 if (event.changes.count { it.pressed } > 1) {
                     longPressJob.cancel()
+                    if (mode == GestureMode.HORIZONTAL_SEEK) {
+                        horizontalCancelled = true
+                    }
                     if (mode == GestureMode.PENDING) {
                         mode = GestureMode.CANCELLED
                     }
@@ -115,6 +124,19 @@ fun Modifier.touchPlayerGestures(
                             val normalizedDelta = (-delta.y) / (height * 0.65f).coerceAtLeast(1f)
                             onVerticalSwipeDelta(type, normalizedDelta)
                             change.consume()
+                        } else if (
+                            abs(totalDx) > touchSlop &&
+                            abs(totalDx) > abs(totalDy) * 1.2f &&
+                            !inVerticalDeadzone &&
+                            !inHorizontalEdgeDeadzone
+                        ) {
+                            longPressJob.cancel()
+                            pendingSingleTapJob?.cancel()
+                            pendingSingleTapJob = null
+                            mode = GestureMode.HORIZONTAL_SEEK
+                            onHorizontalSwipeStart()
+                            onHorizontalSwipeDelta(totalDx / width)
+                            change.consume()
                         } else if (abs(totalDx) > touchSlop || abs(totalDy) > touchSlop) {
                             longPressJob.cancel()
                             mode = GestureMode.CANCELLED
@@ -126,6 +148,13 @@ fun Modifier.touchPlayerGestures(
                         if (type != null && delta.y != 0f) {
                             val normalizedDelta = (-delta.y) / (height * 0.65f).coerceAtLeast(1f)
                             onVerticalSwipeDelta(type, normalizedDelta)
+                        }
+                        change.consume()
+                    }
+
+                    GestureMode.HORIZONTAL_SEEK -> {
+                        if (!horizontalCancelled && delta.x != 0f) {
+                            onHorizontalSwipeDelta(delta.x / width)
                         }
                         change.consume()
                     }
@@ -144,6 +173,9 @@ fun Modifier.touchPlayerGestures(
             }
             if (mode == GestureMode.VERTICAL_SWIPE) {
                 onVerticalSwipeEnd()
+            }
+            if (mode == GestureMode.HORIZONTAL_SEEK) {
+                onHorizontalSwipeEnd(horizontalCancelled)
             }
         }
 
@@ -174,6 +206,7 @@ fun Modifier.touchPlayerGestures(
 private enum class GestureMode {
     PENDING,
     VERTICAL_SWIPE,
+    HORIZONTAL_SEEK,
     SPEED_BOOST,
     CANCELLED
 }
