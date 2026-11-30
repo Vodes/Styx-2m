@@ -7,6 +7,7 @@ import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.provider.Settings
+import android.text.format.DateFormat
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.*
@@ -14,8 +15,6 @@ import androidx.compose.ui.platform.LocalContext
 import moe.styx.common.util.Log
 import moe.styx.styx2m.misc.findActivity
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.*
 import kotlin.math.roundToInt
 
 private class AndroidPlayerSystemController(
@@ -87,7 +86,8 @@ actual fun PlayerMediaSessionEffect(
     subtitle: String?,
     artworkPath: String?,
     durationSeconds: Long,
-    positionSeconds: Long,
+    positionProvider: () -> Long,
+    seekTick: Int,
     playbackStatus: PlaybackStatus,
     hasNext: Boolean,
     hasPrevious: Boolean,
@@ -98,7 +98,7 @@ actual fun PlayerMediaSessionEffect(
     onPrevious: () -> Unit
 ) {
     val context = LocalContext.current
-    val latestPosition by rememberUpdatedState(positionSeconds)
+    val latestPositionProvider by rememberUpdatedState(positionProvider)
     val latestOnPlay by rememberUpdatedState(onPlay)
     val latestOnPause by rememberUpdatedState(onPause)
     val latestOnSeekTo by rememberUpdatedState(onSeekTo)
@@ -126,11 +126,11 @@ actual fun PlayerMediaSessionEffect(
                     }
 
                     override fun onFastForward() {
-                        latestOnSeekTo(latestPosition + 10L)
+                        latestOnSeekTo(latestPositionProvider() + 10L)
                     }
 
                     override fun onRewind() {
-                        latestOnSeekTo((latestPosition - 5L).coerceAtLeast(0L))
+                        latestOnSeekTo((latestPositionProvider() - 5L).coerceAtLeast(0L))
                     }
 
                     override fun onSkipToNext() {
@@ -183,7 +183,7 @@ actual fun PlayerMediaSessionEffect(
         runCatching { session.setMetadata(builder.build()) }
     }
 
-    LaunchedEffect(mediaSession, playbackStatus, positionSeconds, hasNext, hasPrevious) {
+    LaunchedEffect(mediaSession, playbackStatus, seekTick, hasNext, hasPrevious) {
         val session = mediaSession ?: return@LaunchedEffect
         val state = when (playbackStatus) {
             PlaybackStatus.Playing -> PlaybackState.STATE_PLAYING
@@ -204,7 +204,7 @@ actual fun PlayerMediaSessionEffect(
 
         val playbackState = PlaybackState.Builder()
             .setActions(actions)
-            .setState(state, positionSeconds.coerceAtLeast(0L) * 1000L, speed)
+            .setState(state, latestPositionProvider().coerceAtLeast(0L) * 1000L, speed)
             .build()
 
         runCatching { session.setPlaybackState(playbackState) }
@@ -212,11 +212,7 @@ actual fun PlayerMediaSessionEffect(
 }
 
 actual fun currentClockTimeString(offsetSeconds: Long): String {
-    val calendar = Calendar.getInstance()
-    if (offsetSeconds != 0L) {
-        calendar.add(Calendar.SECOND, offsetSeconds.toInt())
-    }
-    return SimpleDateFormat("HH:mm", Locale.getDefault()).format(calendar.time)
+    return DateFormat.format("HH:mm", System.currentTimeMillis() + offsetSeconds * 1000L).toString()
 }
 
 @Composable

@@ -76,8 +76,19 @@ fun buildPlayerHeaderLabels(
 }
 
 fun List<Chapter>.normalizedSorted(): List<Chapter> {
+    if (isNormalizedSorted()) return this
     return filter { !it.time.isNaN() && !it.time.isInfinite() && it.time >= 0f }
         .sortedBy(Chapter::time)
+}
+
+private fun List<Chapter>.isNormalizedSorted(): Boolean {
+    var prev = -1f
+    for (chapter in this) {
+        val t = chapter.time
+        if (t.isNaN() || t.isInfinite() || t < 0f || t < prev) return false
+        prev = t
+    }
+    return true
 }
 
 fun List<Chapter>.activeChapterIndexAt(positionSeconds: Long): Int {
@@ -86,6 +97,7 @@ fun List<Chapter>.activeChapterIndexAt(positionSeconds: Long): Int {
 }
 
 fun List<Chapter>.activeChapterAt(positionSeconds: Long): Chapter? {
+    if (isEmpty()) return null
     val sorted = normalizedSorted()
     val index = sorted.activeChapterIndexAt(positionSeconds)
     return sorted.getOrNull(index)
@@ -114,12 +126,19 @@ fun rememberPlayerClock(
             delay(15_000L)
         }
     }
-    val currentClock = remember(clockTick, active) { currentClockTimeString(0L) }
-    val finishClock = remember(clockTick, active, remainingSeconds, durationSeconds) {
-        if (durationSeconds > 0L) currentClockTimeString(remainingSeconds) else ""
+    if (!active) {
+        return EmptyPlayerClockState
+    }
+    val remainingBucket = remainingSeconds / 15L
+    val hasDuration = durationSeconds > 0L
+    val currentClock = remember(clockTick) { currentClockTimeString(0L) }
+    val finishClock = remember(clockTick, remainingBucket, hasDuration) {
+        if (hasDuration) currentClockTimeString(remainingSeconds) else ""
     }
     return PlayerClockState(currentClock = currentClock, finishClock = finishClock)
 }
+
+private val EmptyPlayerClockState = PlayerClockState(currentClock = "", finishClock = "")
 
 data class PlayerTrackGroups(
     val audioTracks: List<PlayerTrack>,

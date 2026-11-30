@@ -31,7 +31,6 @@ internal fun TouchPlayerContent(
     nav: Navigator,
     mediaPlayer: MediaPlayer,
     mediaStorage: MediaStorage,
-    playerState: PlayerState,
     playbackStatus: PlaybackStatus,
     currentEntry: MediaEntry?,
     nextEntry: MediaEntry?,
@@ -42,12 +41,15 @@ internal fun TouchPlayerContent(
     val scope = rememberCoroutineScope()
     val systemController = rememberPlayerSystemController()
 
-    val diagnostics by mediaPlayer.diagnostics.collectAsState()
+    val mediaTitle by mediaPlayer.mediaTitle.collectAsState()
+    val fileLength by mediaPlayer.fileLength.collectAsState()
+    val trackList by mediaPlayer.trackList.collectAsState()
+    val chapters by mediaPlayer.chapters.collectAsState()
     val playbackSpeed by mediaPlayer.playbackSpeed.collectAsState()
     val aspectMode by mediaPlayer.aspectMode.collectAsState()
     val subtitleDelayMs by mediaPlayer.subtitleDelayMs.collectAsState()
 
-    val trackGroups = rememberPlayerTrackGroups(playerState.trackList)
+    val trackGroups = rememberPlayerTrackGroups(trackList)
 
     var controlsVisible by rememberSaveable { mutableStateOf(true) }
     var controlsInteractionTick by remember { mutableIntStateOf(0) }
@@ -115,25 +117,17 @@ internal fun TouchPlayerContent(
     val (displayTitle, displaySubtitle) = remember(
         mediaStorage.media,
         currentEntry,
-        playerState.mediaTitle,
-        playerState.fileLength
+        mediaTitle,
+        fileLength
     ) {
         buildPlayerHeaderLabels(
             mediaName = mediaStorage.media.name,
             isSeries = mediaStorage.media.isSeries.toBoolean(),
             entry = currentEntry,
-            embeddedTitle = playerState.mediaTitle,
-            durationSeconds = playerState.fileLength
+            embeddedTitle = mediaTitle,
+            durationSeconds = fileLength
         )
     }
-
-    val effectivePos = horizontalSeek?.targetSeconds ?: scrubSeconds ?: playerState.progress
-    val remainingSeconds = (playerState.fileLength - effectivePos).coerceAtLeast(0L)
-    val clockState = rememberPlayerClock(
-        active = controlsVisible,
-        remainingSeconds = remainingSeconds,
-        durationSeconds = playerState.fileLength
-    )
 
     Box(modifier = Modifier.fillMaxSize()) {
         Box(Modifier.zIndex(0f).fillMaxSize()) {
@@ -248,34 +242,28 @@ internal fun TouchPlayerContent(
                 )
         )
 
-        TouchPlayerOverlay(
-            state = TouchPlayerUiState(
-                title = displayTitle,
-                subtitle = displaySubtitle,
-                playbackStatus = playbackStatus,
-                progressSeconds = playerState.progress,
-                durationSeconds = playerState.fileLength,
-                cacheEndSeconds = playerState.cacheEnd,
-                chapters = playerState.chapters,
-                hasTracks = trackGroups.hasTracks,
-                hasPrevious = previousEntry != null,
-                hasNext = nextEntry != null,
-                controlsVisible = controlsVisible,
-                isLocked = isLocked,
-                showUnlockButton = showUnlockButton,
-                isRotationLocked = isRotationLocked,
-                showPerformanceOverlay = performanceOverlayEnabled,
-                diagnostics = diagnostics,
-                hasActiveSettingsOverrides = hasActiveSettingsOverrides(playbackSpeed, aspectMode, subtitleDelayMs),
-                showRemainingTime = showRemainingTime,
-                currentClock = clockState.currentClock,
-                finishClock = clockState.finishClock,
-                scrubPositionSeconds = horizontalSeek?.targetSeconds ?: scrubSeconds,
-                isSpeedBoostActive = isSpeedBoostActive,
-                seekFeedback = seekFeedback,
-                swipeIndicator = swipeIndicator,
-                horizontalSeek = horizontalSeek
-            ),
+        TouchPlayerLiveOverlay(
+            mediaPlayer = mediaPlayer,
+            title = displayTitle,
+            subtitle = displaySubtitle,
+            playbackStatus = playbackStatus,
+            durationSeconds = fileLength,
+            chapters = chapters,
+            hasTracks = trackGroups.hasTracks,
+            hasPrevious = previousEntry != null,
+            hasNext = nextEntry != null,
+            controlsVisible = controlsVisible,
+            isLocked = isLocked,
+            showUnlockButton = showUnlockButton,
+            isRotationLocked = isRotationLocked,
+            showPerformanceOverlay = performanceOverlayEnabled,
+            hasActiveSettingsOverrides = hasActiveSettingsOverrides(playbackSpeed, aspectMode, subtitleDelayMs),
+            showRemainingTime = showRemainingTime,
+            scrubSeconds = scrubSeconds,
+            isSpeedBoostActive = isSpeedBoostActive,
+            seekFeedback = seekFeedback,
+            swipeIndicator = swipeIndicator,
+            horizontalSeek = horizontalSeek,
             onUserInteraction = ::bumpControlsTimer,
             onBack = { nav.pop() },
             onOpenSettings = {
@@ -378,9 +366,10 @@ internal fun TouchPlayerContent(
         }
 
         ActiveTouchSheet.CHAPTERS -> {
+            val currentProgress by mediaPlayer.progress.collectAsState()
             ChaptersModalSheet(
-                chapters = playerState.chapters,
-                currentPositionSeconds = playerState.progress,
+                chapters = chapters,
+                currentPositionSeconds = currentProgress,
                 onSelectChapter = { chapter ->
                     mediaPlayer.seek(clampSeek(chapter.time.toLong()))
                 },
@@ -393,4 +382,101 @@ internal fun TouchPlayerContent(
 
         ActiveTouchSheet.NONE -> Unit
     }
+}
+
+@Composable
+private fun TouchPlayerLiveOverlay(
+    mediaPlayer: MediaPlayer,
+    title: String,
+    subtitle: String?,
+    playbackStatus: PlaybackStatus,
+    durationSeconds: Long,
+    chapters: List<moe.styx.styx2m.misc.Chapter>,
+    hasTracks: Boolean,
+    hasPrevious: Boolean,
+    hasNext: Boolean,
+    controlsVisible: Boolean,
+    isLocked: Boolean,
+    showUnlockButton: Boolean,
+    isRotationLocked: Boolean,
+    showPerformanceOverlay: Boolean,
+    hasActiveSettingsOverrides: Boolean,
+    showRemainingTime: Boolean,
+    scrubSeconds: Long?,
+    isSpeedBoostActive: Boolean,
+    seekFeedback: SeekFeedbackState?,
+    swipeIndicator: SwipeIndicatorState?,
+    horizontalSeek: HorizontalSeekState?,
+    onUserInteraction: () -> Unit,
+    onBack: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenTracks: () -> Unit,
+    onToggleRotationLock: () -> Unit,
+    onToggleScreenLock: () -> Unit,
+    onPlayPause: () -> Unit,
+    onPreviousEpisode: () -> Unit,
+    onNextEpisode: () -> Unit,
+    onScrubStart: () -> Unit,
+    onScrubChange: (Long) -> Unit,
+    onScrubFinish: (Long) -> Unit,
+    onToggleRemainingTime: () -> Unit,
+    onOpenChapters: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val hudActive = controlsVisible && !isLocked
+    val progressSeconds = if (hudActive) mediaPlayer.progress.collectAsState().value else mediaPlayer.progress.value
+    val cacheEndSeconds = if (hudActive) mediaPlayer.cacheEnd.collectAsState().value else mediaPlayer.cacheEnd.value
+    val effectivePos = horizontalSeek?.targetSeconds ?: scrubSeconds ?: progressSeconds
+    val remainingSeconds = (durationSeconds - effectivePos).coerceAtLeast(0L)
+    val clockState = rememberPlayerClock(
+        active = hudActive,
+        remainingSeconds = remainingSeconds,
+        durationSeconds = durationSeconds
+    )
+
+    TouchPlayerOverlay(
+        state = TouchPlayerUiState(
+            title = title,
+            subtitle = subtitle,
+            playbackStatus = playbackStatus,
+            progressSeconds = progressSeconds,
+            durationSeconds = durationSeconds,
+            cacheEndSeconds = cacheEndSeconds,
+            chapters = chapters,
+            hasTracks = hasTracks,
+            hasPrevious = hasPrevious,
+            hasNext = hasNext,
+            controlsVisible = controlsVisible,
+            isLocked = isLocked,
+            showUnlockButton = showUnlockButton,
+            isRotationLocked = isRotationLocked,
+            showPerformanceOverlay = showPerformanceOverlay,
+            diagnostics = null,
+            hasActiveSettingsOverrides = hasActiveSettingsOverrides,
+            showRemainingTime = showRemainingTime,
+            currentClock = clockState.currentClock,
+            finishClock = clockState.finishClock,
+            scrubPositionSeconds = horizontalSeek?.targetSeconds ?: scrubSeconds,
+            isSpeedBoostActive = isSpeedBoostActive,
+            seekFeedback = seekFeedback,
+            swipeIndicator = swipeIndicator,
+            horizontalSeek = horizontalSeek
+        ),
+        onUserInteraction = onUserInteraction,
+        onBack = onBack,
+        onOpenSettings = onOpenSettings,
+        onOpenTracks = onOpenTracks,
+        onToggleRotationLock = onToggleRotationLock,
+        onToggleScreenLock = onToggleScreenLock,
+        onPlayPause = onPlayPause,
+        onPreviousEpisode = onPreviousEpisode,
+        onNextEpisode = onNextEpisode,
+        onScrubStart = onScrubStart,
+        onScrubChange = onScrubChange,
+        onScrubFinish = onScrubFinish,
+        onToggleRemainingTime = onToggleRemainingTime,
+        onOpenChapters = onOpenChapters,
+        modifier = modifier,
+        diagnosticsFlow = mediaPlayer.diagnostics
+    )
 }

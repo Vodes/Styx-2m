@@ -540,7 +540,7 @@ fun ChaptersSheetContent(
                 .padding(vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            itemsIndexed(sorted) { index, chapter ->
+            itemsIndexed(sorted, key = { index, chapter -> "$index-${chapter.time}" }) { index, chapter ->
                 val isActive = index == activeIndex
                 val rowBg = if (isActive) darkScheme.primary.copy(alpha = 0.14f) else Color.Transparent
 

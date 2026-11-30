@@ -24,6 +24,7 @@ abstract class AMediaPlayer(val initialEntryID: String, val startAt: Long = 0L) 
     val playbackSpeed = MutableStateFlow(1.0f)
     val aspectMode = MutableStateFlow(VideoAspectMode.FIT)
     val subtitleDelayMs = MutableStateFlow(0L)
+    val seekTick = MutableStateFlow(0)
     var playbackPercent = 0.0F
     var isPaused = false
     var mainVm: MainDataViewModel? = null

@@ -91,6 +91,7 @@ fun SegmentedSeekBar(
     chapters: List<Chapter> = emptyList(),
     previewSeconds: Long? = null,
     interactive: Boolean = true,
+    isActive: Boolean = false,
     onScrubStart: () -> Unit = {},
     onScrubChange: (Long) -> Unit = {},
     onScrubFinish: (Long) -> Unit = {},
@@ -128,18 +129,20 @@ fun SegmentedSeekBar(
     val progressFraction = if (safeDuration > 0L) (displayedSeconds / safeDuration.toFloat()).coerceIn(0f, 1f) else 0f
     val bufferFraction = if (safeDuration > 0L) (cacheEndSeconds.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f) else 0f
 
-    val animatedBarHeight by animateDpAsState(
-        targetValue = if (isDragging) activeTrackHeight else trackHeight,
+    val expanded = isDragging || isActive
+    val animatedBarHeightState = animateDpAsState(
+        targetValue = if (expanded) activeTrackHeight else trackHeight,
         label = "seekbarHeight"
     )
-    val animatedThumbHeight by animateDpAsState(
+    val animatedThumbHeightState = animateDpAsState(
         targetValue = if (isDragging) 20.dp else 15.dp,
         label = "seekbarThumbHeight"
     )
-    val animatedThumbWidth by animateDpAsState(
+    val animatedThumbWidthState = animateDpAsState(
         targetValue = if (isDragging) 4.5.dp else 3.dp,
         label = "seekbarThumbWidth"
     )
+    val segPath = remember { Path() }
 
     fun xToSeconds(x: Float): Long {
         if (latestDuration <= 0L) return 0L
@@ -202,7 +205,7 @@ fun SegmentedSeekBar(
             val totalWidth = size.width
             if (totalWidth <= 0f) return@Canvas
 
-            val barHeightPx = animatedBarHeight.toPx()
+            val barHeightPx = animatedBarHeightState.value.toPx()
             val barTop = (size.height - barHeightPx) / 2f
             val cornerRadius = CornerRadius(barHeightPx / 2f, barHeightPx / 2f)
             val gapPx = if (segments.size > 1) segmentGap.toPx() else 0f
@@ -226,9 +229,8 @@ fun SegmentedSeekBar(
                     bottom = barTop + barHeightPx
                 )
 
-                val segPath = Path().apply {
-                    addRoundRect(RoundRect(segRect, cornerRadius))
-                }
+                segPath.reset()
+                segPath.addRoundRect(RoundRect(segRect, cornerRadius))
 
                 clipPath(segPath) {
                     // Base unplayed segment
@@ -265,8 +267,8 @@ fun SegmentedSeekBar(
             }
 
             // Crisp vertical pill thumb (Plezy style)
-            val thumbW = animatedThumbWidth.toPx()
-            val thumbH = animatedThumbHeight.toPx()
+            val thumbW = animatedThumbWidthState.value.toPx()
+            val thumbH = animatedThumbHeightState.value.toPx()
             val thumbCenterX = progressX.coerceIn(thumbW / 2f, (totalWidth - thumbW / 2f).coerceAtLeast(thumbW / 2f))
             val thumbTop = (size.height - thumbH) / 2f
 

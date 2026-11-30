@@ -1,8 +1,6 @@
 package moe.styx.styx2m.player.tv
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -97,21 +95,8 @@ internal fun TvPlayerSeekBar(
     val remainingSeconds = (duration - displayPosition).coerceAtLeast(0L)
     val activeChapter = chapters.activeChapterAt(displayPosition)
 
-    val trackHeight by animateDpAsState(
-        targetValue = if (visuallyFocused) 6.dp else 4.dp,
-        animationSpec = tween(150),
-        label = "tvSeekHeight"
-    )
-    val thumbColor by animateColorAsState(
-        targetValue = if (visuallyFocused) darkScheme.primary else Color.White,
-        animationSpec = tween(150),
-        label = "tvSeekThumb"
-    )
-    val timeColor by animateColorAsState(
-        targetValue = if (visuallyFocused) darkScheme.primary else Color.White.copy(alpha = 0.92f),
-        animationSpec = tween(150),
-        label = "tvSeekTime"
-    )
+    val thumbColor = if (visuallyFocused) darkScheme.primary else Color.White
+    val timeColor = if (visuallyFocused) darkScheme.primary else Color.White.copy(alpha = 0.92f)
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -120,8 +105,8 @@ internal fun TvPlayerSeekBar(
     ) {
         AnimatedVisibility(
             visible = visuallyFocused,
-            enter = fadeIn(tween(130)),
-            exit = fadeOut(tween(110))
+            enter = fadeIn(tween(100)),
+            exit = fadeOut(tween(90))
         ) {
             TvSeekPreviewOverlay(
                 visible = true,
@@ -167,8 +152,9 @@ internal fun TvPlayerSeekBar(
                 chapters = chapters,
                 previewSeconds = previewPosition,
                 interactive = false,
+                isActive = visuallyFocused,
                 modifier = Modifier.weight(1f),
-                trackHeight = trackHeight,
+                trackHeight = 4.dp,
                 activeTrackHeight = 6.dp,
                 segmentGap = 3.dp,
                 touchHeight = 22.dp,

@@ -4,7 +4,10 @@ import android.os.Build
 import android.view.WindowManager
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogWindowProvider
@@ -69,7 +72,7 @@ actual fun HidePlayerSheetSystemBars() {
             Unit
         }
     }
-    SideEffect {
+    LaunchedEffect(dialogWindow) {
         hideBars()
     }
     DisposableEffect(view, dialogWindow) {

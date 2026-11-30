@@ -1,10 +1,10 @@
 package moe.styx.styx2m.player.tv
 
 import androidx.compose.animation.*
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -19,10 +19,16 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.*
@@ -107,6 +113,11 @@ internal fun TvModalOverlayScaffold(
     }
 }
 
+private val TvHudPillShape = RoundedCornerShape(24.dp)
+private val TvHudPrimaryShape = RoundedCornerShape(16.dp)
+private val TvFocusColorSpec = tween<Color>(durationMillis = 100, easing = FastOutSlowInEasing)
+private val TvFocusScaleSpec = tween<Float>(durationMillis = 100, easing = FastOutSlowInEasing)
+
 @Composable
 internal fun TvHudActionButton(
     icon: ImageVector,
@@ -115,6 +126,7 @@ internal fun TvHudActionButton(
     isPrimary: Boolean = false,
     highlighted: Boolean = false,
     loading: Boolean = false,
+    animateIcon: Boolean = false,
     retainFocusVisual: Boolean = false,
     focusRequester: FocusRequester? = null,
     onMoveUp: (() -> Unit)? = null,
@@ -129,53 +141,63 @@ internal fun TvHudActionButton(
     val baseModifier = if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier
 
     val visuallyFocused = enabled && (isFocused || retainFocusVisual)
+    val cornerRadiusDp = if (isPrimary) 16.dp else 24.dp
+    val buttonShape = if (isPrimary) TvHudPrimaryShape else TvHudPillShape
 
-    val cornerRadius by animateDpAsState(
-        targetValue = if (isPrimary && !visuallyFocused) 14.dp else 24.dp,
-        animationSpec = tween(160),
-        label = "tvBtnCorner"
-    )
-    val horizontalPadding by animateDpAsState(
-        targetValue = if (visuallyFocused) 12.dp else if (isPrimary) 10.dp else 8.dp,
-        animationSpec = tween(160),
-        label = "tvBtnPadH"
-    )
-    val scale by animateFloatAsState(
-        targetValue = if (visuallyFocused) 1.04f else 1.0f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+    val scaleState = animateFloatAsState(
+        targetValue = if (visuallyFocused) 1.03f else 1.0f,
+        animationSpec = TvFocusScaleSpec,
         label = "tvBtnScale"
     )
-    val bgColor by animateColorAsState(
+    val bgColorState = animateColorAsState(
         targetValue = when {
             !enabled -> Color.Transparent
             visuallyFocused -> darkScheme.primaryContainer
             isPrimary -> darkScheme.surfaceContainerHigh.copy(alpha = 0.85f)
             else -> Color.Transparent
         },
-        animationSpec = tween(150),
+        animationSpec = TvFocusColorSpec,
         label = "tvBtnBg"
     )
-    val contentColor by animateColorAsState(
-        targetValue = when {
-            !enabled -> Color.White.copy(alpha = 0.28f)
-            visuallyFocused -> darkScheme.onPrimaryContainer
-            highlighted -> darkScheme.primary
-            else -> Color.White.copy(alpha = 0.90f)
-        },
-        animationSpec = tween(150),
-        label = "tvBtnContent"
-    )
-    val borderColor by animateColorAsState(
+    val borderColorState = animateColorAsState(
         targetValue = if (visuallyFocused) darkScheme.primary else Color.Transparent,
-        animationSpec = tween(150),
+        animationSpec = TvFocusColorSpec,
         label = "tvBtnBorder"
     )
+    val contentColor = when {
+        !enabled -> Color.White.copy(alpha = 0.28f)
+        visuallyFocused -> darkScheme.onPrimaryContainer
+        highlighted -> darkScheme.primary
+        else -> Color.White.copy(alpha = 0.90f)
+    }
 
-    Surface(
+    Box(
         modifier = baseModifier
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
+            }
+            .clip(buttonShape)
+            .drawBehind {
+                val cornerPx = minOf(cornerRadiusDp.toPx(), size.minDimension / 2f)
+                val cr = CornerRadius(cornerPx, cornerPx)
+                val bg = bgColorState.value
+                if (bg.alpha > 0.005f) {
+                    drawRoundRect(color = bg, cornerRadius = cr)
+                }
+                val border = borderColorState.value
+                if (border.alpha > 0.01f) {
+                    val strokePx = 1.5.dp.toPx()
+                    val inset = strokePx / 2f
+                    drawRoundRect(
+                        color = border,
+                        topLeft = Offset(inset, inset),
+                        size = Size(size.width - strokePx, size.height - strokePx),
+                        cornerRadius = CornerRadius((cornerPx - inset).coerceAtLeast(0f)),
+                        style = Stroke(width = strokePx)
+                    )
+                }
             }
             .onFocusChanged {
                 isFocused = it.isFocused
@@ -189,14 +211,11 @@ internal fun TvHudActionButton(
                 onEnter = { if (enabled) onClick() }
             )
             .focusable(enabled = enabled, interactionSource = interactionSource)
-            .clickableNoIndicator(enabled = enabled) { onClick() },
-        shape = RoundedCornerShape(cornerRadius),
-        color = bgColor,
-        border = if (borderColor.alpha > 0.01f) BorderStroke(1.5.dp, borderColor) else null
+            .clickableNoIndicator(enabled = enabled) { onClick() }
     ) {
         Row(
             modifier = Modifier.padding(
-                horizontal = horizontalPadding,
+                horizontal = if (isPrimary) 11.dp else 9.dp,
                 vertical = if (isPrimary) 8.dp else 7.dp
             ),
             verticalAlignment = Alignment.CenterVertically
@@ -207,12 +226,11 @@ internal fun TvHudActionButton(
                     color = if (visuallyFocused) darkScheme.onPrimaryContainer else darkScheme.primary,
                     strokeWidth = 2.dp
                 )
-            } else {
+            } else if (animateIcon) {
                 AnimatedContent(
                     targetState = icon,
                     transitionSpec = {
-                        (fadeIn(tween(130)) + scaleIn(initialScale = 0.84f, animationSpec = tween(130)))
-                            .togetherWith(fadeOut(tween(100)) + scaleOut(targetScale = 0.84f, animationSpec = tween(100)))
+                        fadeIn(tween(90)).togetherWith(fadeOut(tween(75)))
                     },
                     label = "tvBtnIcon"
                 ) { targetIcon ->
@@ -223,11 +241,18 @@ internal fun TvHudActionButton(
                         modifier = Modifier.size(if (isPrimary) 22.dp else 20.dp)
                     )
                 }
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = contentColor,
+                    modifier = Modifier.size(if (isPrimary) 22.dp else 20.dp)
+                )
             }
             AnimatedVisibility(
                 visible = visuallyFocused,
-                enter = fadeIn(tween(120)) + expandHorizontally(tween(160), expandFrom = Alignment.Start),
-                exit = fadeOut(tween(90)) + shrinkHorizontally(tween(130), shrinkTowards = Alignment.Start)
+                enter = fadeIn(tween(80)) + expandHorizontally(tween(100, easing = FastOutSlowInEasing), expandFrom = Alignment.Start),
+                exit = fadeOut(tween(65)) + shrinkHorizontally(tween(85, easing = FastOutSlowInEasing), shrinkTowards = Alignment.Start)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Spacer(Modifier.width(6.dp))
@@ -298,7 +323,7 @@ internal fun TvChaptersStrip(
             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            itemsIndexed(chapters) { index, chapter ->
+            itemsIndexed(chapters, key = { index, chapter -> "$index-${chapter.time}" }) { index, chapter ->
                 val isCurrent = index == activeIndex
                 TvChapterCard(
                     chapter = chapter,
@@ -338,36 +363,52 @@ private fun TvChapterCard(
     val interactionSource = remember { MutableInteractionSource() }
     val visuallyFocused = isFocused || previewFocused
 
-    val scale by animateFloatAsState(
-        targetValue = if (visuallyFocused) 1.03f else 1.0f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+    val scaleState = animateFloatAsState(
+        targetValue = if (visuallyFocused) 1.025f else 1.0f,
+        animationSpec = TvFocusScaleSpec,
         label = "tvChapterScale"
     )
-    val bgColor by animateColorAsState(
+    val bgColorState = animateColorAsState(
         targetValue = when {
             visuallyFocused -> darkScheme.primaryContainer.copy(alpha = 0.26f)
             isCurrent -> darkScheme.surfaceContainerHigh.copy(alpha = 0.85f)
             else -> darkScheme.surfaceContainerLow.copy(alpha = 0.78f)
         },
-        animationSpec = tween(150),
+        animationSpec = TvFocusColorSpec,
         label = "tvChapterBg"
     )
-    val borderColor by animateColorAsState(
+    val borderColorState = animateColorAsState(
         targetValue = when {
             visuallyFocused -> darkScheme.primary
             isCurrent -> darkScheme.primary.copy(alpha = 0.45f)
             else -> darkScheme.outlineVariant.copy(alpha = 0.28f)
         },
-        animationSpec = tween(150),
+        animationSpec = TvFocusColorSpec,
         label = "tvChapterBorder"
     )
 
-    Surface(
+    Box(
         modifier = Modifier
             .width(176.dp)
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
+            }
+            .clip(AppShapes.large)
+            .drawBehind {
+                val cornerPx = minOf(16.dp.toPx(), size.minDimension / 2f)
+                val cr = CornerRadius(cornerPx, cornerPx)
+                drawRoundRect(color = bgColorState.value, cornerRadius = cr)
+                val strokePx = 1.5.dp.toPx()
+                val inset = strokePx / 2f
+                drawRoundRect(
+                    color = borderColorState.value,
+                    topLeft = Offset(inset, inset),
+                    size = Size(size.width - strokePx, size.height - strokePx),
+                    cornerRadius = CornerRadius((cornerPx - inset).coerceAtLeast(0f)),
+                    style = Stroke(width = strokePx)
+                )
             }
             .focusRequester(focusRequester)
             .onFocusChanged {
@@ -381,10 +422,7 @@ private fun TvChapterCard(
                 onEnter = onClick
             )
             .focusable(interactionSource = interactionSource)
-            .clickableNoIndicator(onClick = onClick),
-        shape = AppShapes.large,
-        color = bgColor,
-        border = BorderStroke(if (visuallyFocused) 1.5.dp else 1.dp, borderColor)
+            .clickableNoIndicator(onClick = onClick)
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -474,42 +512,53 @@ internal fun TvPlayerActionSurface(
     val interactionSource = remember { MutableInteractionSource() }
     val baseModifier = if (focusRequester != null) modifier.focusRequester(focusRequester) else modifier
 
-    val scale by animateFloatAsState(
-        targetValue = if (isFocused && enabled) 1.025f else 1.0f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+    val scaleState = animateFloatAsState(
+        targetValue = if (isFocused && enabled) 1.02f else 1.0f,
+        animationSpec = TvFocusScaleSpec,
         label = "tvSurfaceScale"
     )
-    val bgColor by animateColorAsState(
+    val bgColorState = animateColorAsState(
         targetValue = when {
             !enabled -> darkScheme.surface.copy(alpha = 0.44f)
             isFocused -> darkScheme.primaryContainer
             highlighted -> darkScheme.surfaceContainerHigh.copy(alpha = 0.78f)
             else -> darkScheme.surface.copy(alpha = 0.55f)
         },
-        animationSpec = tween(140),
+        animationSpec = TvFocusColorSpec,
         label = "tvSurfaceBg"
     )
-    val borderColor by animateColorAsState(
+    val borderColorState = animateColorAsState(
         targetValue = when {
             !enabled -> darkScheme.outline.copy(alpha = 0.18f)
             isFocused -> darkScheme.primary
             highlighted -> darkScheme.outlineVariant.copy(alpha = 0.42f)
             else -> darkScheme.outline.copy(alpha = 0.20f)
         },
-        animationSpec = tween(140),
+        animationSpec = TvFocusColorSpec,
         label = "tvSurfaceBorder"
     )
-    val borderWidth by animateDpAsState(
-        targetValue = if (isFocused && enabled) 2.dp else 1.dp,
-        animationSpec = tween(140),
-        label = "tvSurfaceBorderW"
-    )
 
-    Surface(
+    Box(
         modifier = baseModifier
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
+            }
+            .clip(AppShapes.large)
+            .drawBehind {
+                val cornerPx = minOf(16.dp.toPx(), size.minDimension / 2f)
+                val cr = CornerRadius(cornerPx, cornerPx)
+                drawRoundRect(color = bgColorState.value, cornerRadius = cr)
+                val strokePx = 1.5.dp.toPx()
+                val inset = strokePx / 2f
+                drawRoundRect(
+                    color = borderColorState.value,
+                    topLeft = Offset(inset, inset),
+                    size = Size(size.width - strokePx, size.height - strokePx),
+                    cornerRadius = CornerRadius((cornerPx - inset).coerceAtLeast(0f)),
+                    style = Stroke(width = strokePx)
+                )
             }
             .onFocusChanged {
                 isFocused = it.isFocused
@@ -523,11 +572,8 @@ internal fun TvPlayerActionSurface(
                 onEnter = { if (enabled) onClick() }
             )
             .focusable(enabled = enabled, interactionSource = interactionSource)
-            .clickableNoIndicator(enabled = enabled) { onClick() }
-            .border(borderWidth, borderColor, AppShapes.large),
-        shape = AppShapes.large,
-        color = bgColor,
-        tonalElevation = if (isFocused) 4.dp else 1.dp
+            .clickableNoIndicator(enabled = enabled) { onClick() },
+        contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = if (fillWidth) Modifier.fillMaxWidth().padding(horizontal = 1.dp) else Modifier.wrapContentSize(),

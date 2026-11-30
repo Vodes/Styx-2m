@@ -7,14 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.viewinterop.UIKitInteropProperties
 import androidx.compose.ui.viewinterop.UIKitView
-import kotlinx.cinterop.ExperimentalForeignApi
-import kotlinx.cinterop.IntVar
-import kotlinx.cinterop.alloc
-import kotlinx.cinterop.memScoped
-import kotlinx.cinterop.ptr
-import kotlinx.cinterop.reinterpret
-import kotlinx.cinterop.sizeOf
-import kotlinx.cinterop.value
+import kotlinx.cinterop.*
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.doubleOrNull
@@ -29,12 +22,7 @@ import moe.styx.styx2m.misc.Track
 import moe.styx.styx2m.misc.toPlayerTrack
 import moe.styx.styx2m.player.*
 import platform.UIKit.UIScreen
-import platform.darwin.KERN_SUCCESS
-import platform.darwin.TASK_VM_INFO
-import platform.darwin.mach_msg_type_number_tVar
-import platform.darwin.mach_task_self_
-import platform.darwin.task_info
-import platform.darwin.task_vm_info_data_t
+import platform.darwin.*
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -181,10 +169,6 @@ class MpvKitIosBackend(
             factory = { renderView },
             modifier = modifier.fillMaxSize().onSizeChanged {
                 bridge.resizeSurface(it.width, it.height)
-            },
-            update = {
-                it.setNeedsLayout()
-                it.layoutIfNeeded()
             },
             properties = UIKitInteropProperties(isInteractive = false, isNativeAccessibilityEnabled = false)
         )

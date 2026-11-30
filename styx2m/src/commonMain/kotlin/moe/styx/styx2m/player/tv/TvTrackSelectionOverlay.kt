@@ -83,7 +83,7 @@ internal fun TvTrackSelectionOverlay(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        itemsIndexed(audioTracks) { index, track ->
+                        itemsIndexed(audioTracks, key = { _, track -> track.id }) { index, track ->
                             TvTrackOptionRow(
                                 focusRequester = audioFocusRequesters[index],
                                 label = track.displayTitle(),
@@ -151,7 +151,7 @@ internal fun TvTrackSelectionOverlay(
                             }
                         )
                     }
-                    itemsIndexed(subtitleTracks) { index, track ->
+                    itemsIndexed(subtitleTracks, key = { _, track -> track.id }) { index, track ->
                         val reqIdx = index + 1
                         TvTrackOptionRow(
                             focusRequester = subFocusRequesters[reqIdx],

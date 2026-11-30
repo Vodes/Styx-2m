@@ -18,7 +18,10 @@ import moe.styx.common.compose.viewmodels.MainDataViewModel
 import moe.styx.common.data.MediaActivity
 import moe.styx.common.extension.eqI
 import moe.styx.common.extension.toBoolean
-import moe.styx.styx2m.misc.*
+import moe.styx.styx2m.misc.KeepScreenOn
+import moe.styx.styx2m.misc.findNext
+import moe.styx.styx2m.misc.findPrevious
+import moe.styx.styx2m.misc.updateWatchedForID
 import moe.styx.styx2m.player.touch.TouchPlayerContent
 import moe.styx.styx2m.player.tv.TvPlayerContent
 import kotlin.jvm.Transient
@@ -57,27 +60,13 @@ class PlayerView(
 
         val currentEntryState by mediaPlayer.currentEntry.collectAsState()
         val playbackStatus by mediaPlayer.playbackStatus.collectAsState()
+        val mediaTitle by mediaPlayer.mediaTitle.collectAsState()
+        val fileLength by mediaPlayer.fileLength.collectAsState()
+        val seekTick by mediaPlayer.seekTick.collectAsState()
 
-        val playerState by combine(
-            mediaPlayer.mediaTitle,
-            mediaPlayer.cacheEnd,
-            mediaPlayer.progress,
-            mediaPlayer.fileLength,
-            mediaPlayer.trackList,
-            mediaPlayer.chapters
-        ) {
-            @Suppress("UNCHECKED_CAST")
-            PlayerState(
-                it[0] as String,
-                it[1] as Long,
-                it[2] as Long,
-                it[3] as Long,
-                it[4] as List<PlayerTrack>,
-                it[5] as List<Chapter>
-            )
-        }.collectAsState(PlayerState())
-
-        val currentEntry = remember(currentEntryState) { mediaStorage.entries.find { it.GUID eqI currentEntryState } }
+        val currentEntry = remember(currentEntryState, mediaStorage.entries) {
+            mediaStorage.entries.find { it.GUID eqI currentEntryState }
+        }
         val next =
             remember(currentEntry, mediaStorage.media) { currentEntry?.let { mediaStorage.entries.findNext(currentEntry, mediaStorage.media) } }
         val prev =
@@ -103,9 +92,12 @@ class PlayerView(
             }
         }
 
-        LaunchedEffect(playerState, playbackStatus, currentEntry) {
-            if (currentEntry != null) {
-                Heartbeats.mediaActivity = MediaActivity(currentEntry.GUID, playerState.progress, playbackStatus == PlaybackStatus.Playing)
+        LaunchedEffect(mediaPlayer, currentEntry) {
+            if (currentEntry == null) return@LaunchedEffect
+            combine(mediaPlayer.progress, mediaPlayer.playbackStatus) { progress, status ->
+                MediaActivity(currentEntry.GUID, progress, status == PlaybackStatus.Playing)
+            }.collect { activity ->
+                Heartbeats.mediaActivity = activity
             }
         }
 
@@ -122,14 +114,15 @@ class PlayerView(
         }
 
         PlayerMediaSessionEffect(
-            title = mediaStorage.media.name.ifBlank { playerState.mediaTitle.ifBlank { "Styx2m" } },
+            title = mediaStorage.media.name.ifBlank { mediaTitle.ifBlank { "Styx2m" } },
             subtitle = sessionSubtitle,
             artworkPath = mediaStorage.image?.let { img ->
                 // Pass cached local image path if available in app image cache directory.
                 null
             },
-            durationSeconds = playerState.fileLength,
-            positionSeconds = playerState.progress,
+            durationSeconds = fileLength,
+            positionProvider = { mediaPlayer.progress.value },
+            seekTick = seekTick,
             playbackStatus = playbackStatus,
             hasNext = next != null,
             hasPrevious = prev != null,
@@ -152,7 +145,6 @@ class PlayerView(
                 nav = nav,
                 mediaPlayer = mediaPlayer,
                 mediaStorage = mediaStorage,
-                playerState = playerState,
                 playbackStatus = playbackStatus,
                 currentEntry = currentEntry,
                 nextEntry = next,
@@ -163,7 +155,6 @@ class PlayerView(
                 nav = nav,
                 mediaPlayer = mediaPlayer,
                 mediaStorage = mediaStorage,
-                playerState = playerState,
                 playbackStatus = playbackStatus,
                 currentEntry = currentEntry,
                 nextEntry = next,

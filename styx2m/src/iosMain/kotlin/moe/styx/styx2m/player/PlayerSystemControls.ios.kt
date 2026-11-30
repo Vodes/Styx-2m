@@ -1,11 +1,6 @@
 package moe.styx.styx2m.player
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.*
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.AVFAudio.AVAudioSession
 import platform.AVFAudio.outputVolume
@@ -13,32 +8,8 @@ import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSDate
 import platform.Foundation.NSDateFormatter
 import platform.Foundation.dateByAddingTimeInterval
-import platform.MediaPlayer.MPChangePlaybackPositionCommandEvent
-import platform.MediaPlayer.MPMediaItemArtwork
-import platform.MediaPlayer.MPMediaItemPropertyArtist
-import platform.MediaPlayer.MPMediaItemPropertyArtwork
-import platform.MediaPlayer.MPMediaItemPropertyPlaybackDuration
-import platform.MediaPlayer.MPMediaItemPropertyTitle
-import platform.MediaPlayer.MPNowPlayingInfoCenter
-import platform.MediaPlayer.MPNowPlayingInfoMediaTypeVideo
-import platform.MediaPlayer.MPNowPlayingInfoPropertyDefaultPlaybackRate
-import platform.MediaPlayer.MPNowPlayingInfoPropertyElapsedPlaybackTime
-import platform.MediaPlayer.MPNowPlayingInfoPropertyMediaType
-import platform.MediaPlayer.MPNowPlayingInfoPropertyPlaybackRate
-import platform.MediaPlayer.MPRemoteCommand
-import platform.MediaPlayer.MPRemoteCommandCenter
-import platform.MediaPlayer.MPRemoteCommandHandlerStatusCommandFailed
-import platform.MediaPlayer.MPRemoteCommandHandlerStatusSuccess
-import platform.MediaPlayer.MPVolumeView
-import platform.UIKit.UIApplication
-import platform.UIKit.UIControlEventTouchUpInside
-import platform.UIKit.UIImage
-import platform.UIKit.UISceneActivationStateForegroundActive
-import platform.UIKit.UISceneActivationStateForegroundInactive
-import platform.UIKit.UIScreen
-import platform.UIKit.UISlider
-import platform.UIKit.UIWindow
-import platform.UIKit.UIWindowScene
+import platform.MediaPlayer.*
+import platform.UIKit.*
 
 @OptIn(ExperimentalForeignApi::class)
 private class IosPlayerSystemController : PlayerSystemController {
@@ -141,7 +112,8 @@ actual fun PlayerMediaSessionEffect(
     subtitle: String?,
     artworkPath: String?,
     durationSeconds: Long,
-    positionSeconds: Long,
+    positionProvider: () -> Long,
+    seekTick: Int,
     playbackStatus: PlaybackStatus,
     hasNext: Boolean,
     hasPrevious: Boolean,
@@ -151,6 +123,7 @@ actual fun PlayerMediaSessionEffect(
     onNext: () -> Unit,
     onPrevious: () -> Unit
 ) {
+    val latestPositionProvider by rememberUpdatedState(positionProvider)
     val latestPlaybackStatus by rememberUpdatedState(playbackStatus)
     val latestHasNext by rememberUpdatedState(hasNext)
     val latestHasPrevious by rememberUpdatedState(hasPrevious)
@@ -229,7 +202,7 @@ actual fun PlayerMediaSessionEffect(
         commandCenter.changePlaybackPositionCommand.enabled = durationSeconds > 0L
     }
 
-    LaunchedEffect(title, subtitle, artwork, durationSeconds, positionSeconds, playbackStatus) {
+    LaunchedEffect(title, subtitle, artwork, durationSeconds, seekTick, playbackStatus) {
         val info = mutableMapOf<Any?, Any>()
         info[MPMediaItemPropertyTitle] = title
         if (!subtitle.isNullOrBlank()) {
@@ -241,7 +214,7 @@ actual fun PlayerMediaSessionEffect(
         if (durationSeconds > 0L) {
             info[MPMediaItemPropertyPlaybackDuration] = durationSeconds.toDouble()
         }
-        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = positionSeconds.coerceAtLeast(0L).toDouble()
+        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = latestPositionProvider().coerceAtLeast(0L).toDouble()
         info[MPNowPlayingInfoPropertyPlaybackRate] = if (playbackStatus is PlaybackStatus.Playing) 1.0 else 0.0
         info[MPNowPlayingInfoPropertyDefaultPlaybackRate] = 1.0
         info[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaTypeVideo
@@ -249,12 +222,15 @@ actual fun PlayerMediaSessionEffect(
     }
 }
 
-actual fun currentClockTimeString(offsetSeconds: Long): String {
-    val formatter = NSDateFormatter().apply {
+private val iosClockFormatter: NSDateFormatter by lazy {
+    NSDateFormatter().apply {
         dateFormat = "HH:mm"
     }
+}
+
+actual fun currentClockTimeString(offsetSeconds: Long): String {
     val date = NSDate().dateByAddingTimeInterval(offsetSeconds.toDouble())
-    return formatter.stringFromDate(date)
+    return iosClockFormatter.stringFromDate(date)
 }
 
 @Composable

@@ -5,10 +5,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.*
 import moe.styx.common.compose.utils.MpvPreferences
 import moe.styx.common.data.MediaEntry
 import moe.styx.common.data.MediaPreferences
@@ -19,7 +16,7 @@ actual class MediaPlayer actual constructor(initialEntryID: String, startAt: Lon
     AMediaPlayer(initialEntryID, startAt),
     PlayerBackendSink {
 
-    private val sinkScope = CoroutineScope(Dispatchers.Main)
+    private val sinkScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val backend: PlayerBackendWithSurface = createPlayerBackend(this)
     private var shouldApplyInitialStart = true
     private var mediaPreferences: MediaPreferences? = null
@@ -35,6 +32,7 @@ actual class MediaPlayer actual constructor(initialEntryID: String, startAt: Lon
     }
 
     actual override fun seek(position: Long) {
+        seekTick.value += 1
         backend.seek(position)
     }
 
@@ -107,27 +105,28 @@ actual class MediaPlayer actual constructor(initialEntryID: String, startAt: Lon
     }
 
     actual override fun releasePlayer() {
+        sinkScope.cancel()
         backend.release()
     }
 
     override fun onPlaybackStatus(status: PlaybackStatus) {
-        sinkScope.launch { playbackStatus.emit(status) }
+        playbackStatus.value = status
     }
 
     override fun onMediaTitle(title: String) {
-        sinkScope.launch { mediaTitle.emit(title) }
+        mediaTitle.value = title
     }
 
     override fun onProgress(seconds: Long) {
-        sinkScope.launch { progress.emit(seconds) }
+        progress.value = seconds
     }
 
     override fun onDuration(seconds: Long) {
-        sinkScope.launch { fileLength.emit(seconds) }
+        fileLength.value = seconds
     }
 
     override fun onCacheEnd(seconds: Long) {
-        sinkScope.launch { cacheEnd.emit(seconds) }
+        cacheEnd.value = seconds
     }
 
     override fun onPlaybackPercent(percent: Float) {
@@ -135,18 +134,20 @@ actual class MediaPlayer actual constructor(initialEntryID: String, startAt: Lon
     }
 
     override fun onTracks(tracks: List<PlayerTrack>) {
-        sinkScope.launch {
-            trackList.emit(tracks)
-            applyAutomaticTrackSelection(tracks)
+        trackList.value = tracks
+        if (backend.id == PlayerBackendId.MEDIA3) {
+            sinkScope.launch {
+                applyAutomaticTrackSelection(tracks)
+            }
         }
     }
 
     override fun onChapters(chapters: List<Chapter>) {
-        sinkScope.launch { this@MediaPlayer.chapters.emit(chapters) }
+        this.chapters.value = chapters.normalizedSorted()
     }
 
     override fun onDiagnostics(diagnostics: PlayerDiagnostics) {
-        sinkScope.launch { this@MediaPlayer.diagnostics.emit(diagnostics) }
+        this.diagnostics.value = diagnostics
     }
 
     override fun onError(source: String, message: String, throwable: Throwable?) {

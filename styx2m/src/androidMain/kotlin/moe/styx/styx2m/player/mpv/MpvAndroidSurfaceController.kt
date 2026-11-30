@@ -108,7 +108,9 @@ internal class MpvAndroidSurfaceController(
                     val childLeft = (width - planeSize.width) / 2
                     val childTop = (height - planeSize.height) / 2
                     videoView.layout(childLeft, childTop, childLeft + planeSize.width, childTop + planeSize.height)
-                    post { publishCurrentVideoRect(force = changed) }
+                    if (changed || lastPublishedVideoRect.get() == null) {
+                        post { publishCurrentVideoRect(force = changed) }
+                    }
                 } else {
                     videoView.layout(0, 0, width, height)
                 }
@@ -158,12 +160,16 @@ internal class MpvAndroidSurfaceController(
     }
 
     fun updateVideoDisplayWidth(width: Int) {
-        videoDisplayWidth = width.coerceAtLeast(0)
+        val clamped = width.coerceAtLeast(0)
+        if (videoDisplayWidth == clamped) return
+        videoDisplayWidth = clamped
         requestPlaneLayout(forceRectPublish = true)
     }
 
     fun updateVideoDisplayHeight(height: Int) {
-        videoDisplayHeight = height.coerceAtLeast(0)
+        val clamped = height.coerceAtLeast(0)
+        if (videoDisplayHeight == clamped) return
+        videoDisplayHeight = clamped
         requestPlaneLayout(forceRectPublish = true)
     }
 

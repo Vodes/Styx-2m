@@ -16,9 +16,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.flow.StateFlow
 import moe.styx.common.compose.components.AppShapes
 import moe.styx.common.compose.components.darkScheme
 import moe.styx.styx2m.components.player.PlayerPerformanceOverlay
@@ -45,6 +44,7 @@ import moe.styx.styx2m.misc.secondsDurationString
 import moe.styx.styx2m.player.*
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.time.TimeSource
 
 data class SeekFeedbackState(
     val deltaSeconds: Long,
@@ -108,16 +108,28 @@ fun TouchPlayerOverlay(
     onToggleRemainingTime: () -> Unit,
     onOpenChapters: () -> Unit,
     modifier: Modifier = Modifier,
-    onUserInteraction: () -> Unit = {}
+    onUserInteraction: () -> Unit = {},
+    diagnosticsFlow: StateFlow<PlayerDiagnostics?>? = null
 ) {
     if (!state.allowOverlayChrome) return
 
-    val interactionRefreshModifier = Modifier.pointerInput(Unit) {
-        awaitPointerEventScope {
-            while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                if (event.changes.any { it.pressed }) {
-                    onUserInteraction()
+    val latestOnUserInteraction by rememberUpdatedState(onUserInteraction)
+    val interactionRefreshModifier = remember {
+        Modifier.pointerInput(Unit) {
+            awaitPointerEventScope {
+                var wasPressed = false
+                var lastRefreshMark = TimeSource.Monotonic.markNow()
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val isPressed = event.changes.any { it.pressed }
+                    if (isPressed != wasPressed) {
+                        wasPressed = isPressed
+                        lastRefreshMark = TimeSource.Monotonic.markNow()
+                        latestOnUserInteraction()
+                    } else if (isPressed && lastRefreshMark.elapsedNow().inWholeMilliseconds >= 1000L) {
+                        lastRefreshMark = TimeSource.Monotonic.markNow()
+                        latestOnUserInteraction()
+                    }
                 }
             }
         }
@@ -205,8 +217,9 @@ fun TouchPlayerOverlay(
 
                     // Performance Overlay (shown with HUD, rendered above center controls for readability)
                     if (state.showPerformanceOverlay) {
-                        PlayerPerformanceOverlay(
-                            diagnostics = state.diagnostics,
+                        TouchPerformanceOverlaySlot(
+                            diagnosticsFlow = diagnosticsFlow,
+                            staticDiagnostics = state.diagnostics,
                             modifier = Modifier
                                 .align(Alignment.TopStart)
                                 .padding(
@@ -511,6 +524,19 @@ private fun TouchTopBar(
 }
 
 @Composable
+private fun TouchPerformanceOverlaySlot(
+    diagnosticsFlow: StateFlow<PlayerDiagnostics?>?,
+    staticDiagnostics: PlayerDiagnostics?,
+    modifier: Modifier = Modifier
+) {
+    val liveDiagnostics = diagnosticsFlow?.collectAsState()?.value ?: staticDiagnostics
+    PlayerPerformanceOverlay(
+        diagnostics = liveDiagnostics,
+        modifier = modifier
+    )
+}
+
+@Composable
 private fun TopBarActionIcon(
     icon: ImageVector,
     contentDescription: String,
@@ -521,7 +547,7 @@ private fun TopBarActionIcon(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (isPressed) 0.86f else 1.0f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
         label = "topBarIconScale"
@@ -538,8 +564,9 @@ private fun TopBarActionIcon(
         modifier = Modifier
             .size(buttonSize)
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
             }
     ) {
         Icon(
@@ -665,7 +692,7 @@ private fun CenterTransportButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (isPressed && enabled) 0.90f else 1.0f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
         label = "transportScale"
@@ -678,8 +705,9 @@ private fun CenterTransportButton(
         modifier = Modifier
             .size(containerSize)
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
             },
         shape = shape,
         color = if (enabled) containerColor else darkScheme.surfaceContainerLow.copy(alpha = 0.34f),

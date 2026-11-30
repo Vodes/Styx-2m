@@ -43,7 +43,6 @@ internal fun TvPlayerContent(
     nav: Navigator,
     mediaPlayer: MediaPlayer,
     mediaStorage: MediaStorage,
-    playerState: PlayerState,
     playbackStatus: PlaybackStatus,
     currentEntry: MediaEntry?,
     nextEntry: MediaEntry?,
@@ -63,13 +62,16 @@ internal fun TvPlayerContent(
     val settingsFocusRequester = remember { FocusRequester() }
     val tracksFocusRequester = remember { FocusRequester() }
 
-    val diagnostics by mediaPlayer.diagnostics.collectAsState()
+    val mediaTitle by mediaPlayer.mediaTitle.collectAsState()
+    val fileLength by mediaPlayer.fileLength.collectAsState()
+    val trackList by mediaPlayer.trackList.collectAsState()
+    val chapters by mediaPlayer.chapters.collectAsState()
     val playbackSpeed by mediaPlayer.playbackSpeed.collectAsState()
     val aspectMode by mediaPlayer.aspectMode.collectAsState()
     val subtitleDelayMs by mediaPlayer.subtitleDelayMs.collectAsState()
 
-    val sortedChapters = remember(playerState.chapters) { playerState.chapters.normalizedSorted() }
-    val trackGroups = rememberPlayerTrackGroups(playerState.trackList)
+    val sortedChapters = remember(chapters) { chapters.normalizedSorted() }
+    val trackGroups = rememberPlayerTrackGroups(trackList)
     val hasSettings = mediaPlayer.capabilities.supportsDiagnostics ||
             mediaPlayer.capabilities.supportsPlaybackSpeed ||
             mediaPlayer.capabilities.supportsAspectMode ||
@@ -79,13 +81,6 @@ internal fun TvPlayerContent(
         hasSettings -> settingsFocusRequester
         mediaPlayer.capabilities.supportsDiagnostics -> statsFocusRequester
         else -> null
-    }
-
-    val previousChapter = remember(sortedChapters, playerState.progress) {
-        sortedChapters.findLast { it.time < (playerState.progress - 2) }
-    }
-    val nextChapter = remember(sortedChapters, playerState.progress) {
-        sortedChapters.find { it.time > playerState.progress }
     }
 
     var controlsVisible by rememberSaveable { mutableStateOf(false) }
@@ -156,7 +151,7 @@ internal fun TvPlayerContent(
         onBack = ::handleBackAction
     )
 
-    fun clampSeek(position: Long): Long = clampSeekPosition(position, playerState.fileLength)
+    fun clampSeek(position: Long): Long = clampSeekPosition(position, mediaPlayer.fileLength.value)
 
     fun resetSeekPreview() {
         seekPreviewPosition = null
@@ -167,7 +162,7 @@ internal fun TvPlayerContent(
     }
 
     fun currentSeekStep(): Long {
-        val duration = playerState.fileLength.coerceAtLeast(0L)
+        val duration = mediaPlayer.fileLength.value.coerceAtLeast(0L)
         return when {
             duration <= 0L -> 10L
             duration < 30L * 60L -> 10L
@@ -192,10 +187,11 @@ internal fun TvPlayerContent(
         lastSeekDirection = direction
         lastSeekInteractionAt = TimeSource.Monotonic.markNow()
 
-        val basePosition = seekPreviewPosition ?: playerState.progress
+        val currentProgress = mediaPlayer.progress.value
+        val basePosition = seekPreviewPosition ?: currentProgress
         val nextPosition = clampSeek(basePosition + (currentSeekStep() * currentSeekMultiplier() * direction))
         seekPreviewPosition = nextPosition
-        seekDelta = nextPosition - playerState.progress
+        seekDelta = nextPosition - currentProgress
         seekPreviewVersion += 1
         bumpControlsTimer()
     }
@@ -237,213 +233,14 @@ internal fun TvPlayerContent(
         resetSeekPreview()
     }
 
-    val (displayTitle, displaySubtitle) = remember(
-        mediaStorage.media,
-        currentEntry,
-        playerState.mediaTitle,
-        playerState.fileLength,
-        sortedChapters,
-        playerState.progress
-    ) {
-        buildPlayerHeaderLabels(
-            mediaName = mediaStorage.media.name,
-            isSeries = mediaStorage.media.isSeries.toBoolean(),
-            entry = currentEntry,
-            embeddedTitle = playerState.mediaTitle,
-            durationSeconds = playerState.fileLength,
-            fallbackChapterTitle = sortedChapters.activeChapterAt(playerState.progress)?.title
-        )
-    }
-
-    val displayedPosition = seekPreviewPosition ?: playerState.progress
-    val remainingSeconds = (playerState.fileLength - displayedPosition).coerceAtLeast(0L)
-    val clockState = rememberPlayerClock(
-        active = controlsVisible,
-        remainingSeconds = remainingSeconds,
-        durationSeconds = playerState.fileLength
-    )
-
-    val playbackLabel = when (playbackStatus) {
-        PlaybackStatus.Buffering -> "Buffering"
-        PlaybackStatus.Seeking -> "Seeking"
-        PlaybackStatus.Paused -> "Paused"
-        PlaybackStatus.EOF -> "Finished"
-        else -> ""
-    }
-    val statusLine = buildList {
-        if (playbackLabel.isNotBlank()) add(playbackLabel)
-        if (abs(playbackSpeed - 1.0f) > 0.01f) add(formatPlaybackSpeed(playbackSpeed))
-        if (clockState.finishClock.isNotBlank()) add("Ends at ${clockState.finishClock}")
-    }.joinToString(" · ")
-
-    val topToolActions = buildList {
-        if (mediaPlayer.capabilities.supportsDiagnostics) {
-            add(
-                TvHudActionSpec(
-                    id = "stats",
-                    icon = Icons.Default.Equalizer,
-                    label = "Stats",
-                    highlighted = showPerformanceOverlay,
-                    focusRequester = statsFocusRequester,
-                    onClick = {
-                        bumpControlsTimer()
-                        val nextVal = !showPerformanceOverlay
-                        showPerformanceOverlay = nextVal
-                        settings[PLAYER_PERFORMANCE_OVERLAY_KEY] = nextVal
-                    }
-                )
-            )
-        }
-        if (hasSettings) {
-            add(
-                TvHudActionSpec(
-                    id = "settings",
-                    icon = Icons.Default.Tune,
-                    label = "Settings",
-                    highlighted = hasActiveSettingsOverrides(playbackSpeed, aspectMode, subtitleDelayMs),
-                    focusRequester = settingsFocusRequester,
-                    onClick = {
-                        bumpControlsTimer()
-                        activeModal = TvModalOverlay.SETTINGS
-                    }
-                )
-            )
-        }
-        if (trackGroups.hasTracks) {
-            add(
-                TvHudActionSpec(
-                    id = "tracks",
-                    icon = Icons.Default.Subtitles,
-                    label = "Tracks",
-                    focusRequester = tracksFocusRequester,
-                    onClick = {
-                        bumpControlsTimer()
-                        activeModal = TvModalOverlay.TRACKS
-                    }
-                )
-            )
-        }
-    }
-
-    val transportActions = buildList {
-        if (previousEntry != null || nextEntry != null) {
-            add(
-                TvHudActionSpec(
-                    id = "prevEp",
-                    icon = Icons.Default.SkipPrevious,
-                    label = "Prev Ep",
-                    enabled = previousEntry != null,
-                    focusRequester = prevEpFocusRequester,
-                    onClick = {
-                        previousEntry?.let {
-                            bumpControlsTimer()
-                            mediaPlayer.playEntry(it, scope)
-                        }
-                    }
-                )
-            )
-        }
+    val openChaptersAction: (() -> Unit)? = remember(sortedChapters.isNotEmpty()) {
         if (sortedChapters.isNotEmpty()) {
-            add(
-                TvHudActionSpec(
-                    id = "prevChap",
-                    icon = Icons.Default.FastRewind,
-                    label = "Prev Chapter",
-                    enabled = previousChapter != null,
-                    focusRequester = prevChapterFocusRequester,
-                    onClick = {
-                        previousChapter?.let {
-                            bumpControlsTimer()
-                            mediaPlayer.seek(clampSeek(it.time.toLong()))
-                        }
-                    }
-                )
-            )
-        }
-        add(
-            TvHudActionSpec(
-                id = "seekBack",
-                icon = Icons.Default.Replay5,
-                label = "-5s",
-                enabled = playerState.progress > 0L,
-                focusRequester = seekBackFocusRequester,
-                onClick = {
-                    bumpControlsTimer()
-                    mediaPlayer.seek(clampSeek(playerState.progress - 5L))
-                }
-            )
-        )
-        val isPaused = playbackStatus.isPausedOrEnded
-        add(
-            TvHudActionSpec(
-                id = "playPause",
-                icon = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                label = if (isPaused) "Play" else "Pause",
-                enabled = playbackStatus !is PlaybackStatus.Idle,
-                isPrimary = true,
-                loading = playbackStatus.isLoading,
-                focusRequester = playPauseFocusRequester,
-                onClick = {
-                    bumpControlsTimer()
-                    mediaPlayer.setPlaying(isPaused)
-                }
-            )
-        )
-        add(
-            TvHudActionSpec(
-                id = "seekFwd",
-                icon = Icons.Default.Forward10,
-                label = "+10s",
-                enabled = playerState.fileLength <= 0L || playerState.progress < playerState.fileLength - 1L,
-                focusRequester = seekForwardFocusRequester,
-                onClick = {
-                    bumpControlsTimer()
-                    mediaPlayer.seek(clampSeek(playerState.progress + 10L))
-                }
-            )
-        )
-        if (sortedChapters.isNotEmpty()) {
-            add(
-                TvHudActionSpec(
-                    id = "nextChap",
-                    icon = Icons.Default.FastForward,
-                    label = "Next Chapter",
-                    enabled = nextChapter != null,
-                    focusRequester = nextChapterFocusRequester,
-                    onClick = {
-                        nextChapter?.let {
-                            bumpControlsTimer()
-                            mediaPlayer.seek(clampSeek(it.time.toLong()))
-                        }
-                    }
-                )
-            )
-        }
-        if (previousEntry != null || nextEntry != null) {
-            add(
-                TvHudActionSpec(
-                    id = "nextEp",
-                    icon = Icons.Default.SkipNext,
-                    label = "Next Ep",
-                    enabled = nextEntry != null,
-                    focusRequester = nextEpFocusRequester,
-                    onClick = {
-                        nextEntry?.let {
-                            bumpControlsTimer()
-                            mediaPlayer.playEntry(it, scope)
-                        }
-                    }
-                )
-            )
-        }
+            {
+                bumpControlsTimer()
+                showChaptersStrip = true
+            }
+        } else null
     }
-
-    val openChaptersAction: (() -> Unit)? = if (sortedChapters.isNotEmpty()) {
-        {
-            bumpControlsTimer()
-            showChaptersStrip = true
-        }
-    } else null
 
     Box(
         modifier = Modifier
@@ -555,7 +352,7 @@ internal fun TvPlayerContent(
         mediaPlayer.PlayerComponent(mediaStorage.entries, mediaStorage.preferences)
 
         if (seekPreviewPosition != null && !controlsVisible) {
-            val previewPos = seekPreviewPosition ?: playerState.progress
+            val previewPos = seekPreviewPosition ?: mediaPlayer.progress.value
             TvSeekPreviewOverlay(
                 visible = true,
                 delta = seekDelta,
@@ -572,19 +369,253 @@ internal fun TvPlayerContent(
             enter = fadeIn(tween(HUD_ENTER_MS)),
             exit = fadeOut(tween(HUD_EXIT_MS))
         ) {
+            val progress by mediaPlayer.progress.collectAsState()
+            val cacheEnd by mediaPlayer.cacheEnd.collectAsState()
+
+            val previousChapter = remember(sortedChapters, progress) {
+                sortedChapters.findLast { it.time < (progress - 2) }
+            }
+            val nextChapter = remember(sortedChapters, progress) {
+                sortedChapters.find { it.time > progress }
+            }
+            val (displayTitle, displaySubtitle) = remember(
+                mediaStorage.media,
+                currentEntry,
+                mediaTitle,
+                fileLength,
+                sortedChapters,
+                progress
+            ) {
+                buildPlayerHeaderLabels(
+                    mediaName = mediaStorage.media.name,
+                    isSeries = mediaStorage.media.isSeries.toBoolean(),
+                    entry = currentEntry,
+                    embeddedTitle = mediaTitle,
+                    durationSeconds = fileLength,
+                    fallbackChapterTitle = sortedChapters.activeChapterAt(progress)?.title
+                )
+            }
+
+            val displayedPosition = seekPreviewPosition ?: progress
+            val remainingSeconds = (fileLength - displayedPosition).coerceAtLeast(0L)
+            val clockState = rememberPlayerClock(
+                active = controlsVisible,
+                remainingSeconds = remainingSeconds,
+                durationSeconds = fileLength
+            )
+            val playbackLabel = when (playbackStatus) {
+                PlaybackStatus.Buffering -> "Buffering"
+                PlaybackStatus.Seeking -> "Seeking"
+                PlaybackStatus.Paused -> "Paused"
+                PlaybackStatus.EOF -> "Finished"
+                else -> ""
+            }
+            val statusLine = remember(playbackLabel, playbackSpeed, clockState.finishClock) {
+                buildList {
+                    if (playbackLabel.isNotBlank()) add(playbackLabel)
+                    if (abs(playbackSpeed - 1.0f) > 0.01f) add(formatPlaybackSpeed(playbackSpeed))
+                    if (clockState.finishClock.isNotBlank()) add("Ends at ${clockState.finishClock}")
+                }.joinToString(" · ")
+            }
+
+            val hasSettingsOverrides = hasActiveSettingsOverrides(playbackSpeed, aspectMode, subtitleDelayMs)
+            val topToolActions = remember(
+                mediaPlayer.capabilities.supportsDiagnostics,
+                showPerformanceOverlay,
+                hasSettings,
+                hasSettingsOverrides,
+                trackGroups.hasTracks
+            ) {
+                buildList {
+                    if (mediaPlayer.capabilities.supportsDiagnostics) {
+                        add(
+                            TvHudActionSpec(
+                                id = "stats",
+                                icon = Icons.Default.Equalizer,
+                                label = "Stats",
+                                highlighted = showPerformanceOverlay,
+                                focusRequester = statsFocusRequester,
+                                onClick = {
+                                    bumpControlsTimer()
+                                    val nextVal = !showPerformanceOverlay
+                                    showPerformanceOverlay = nextVal
+                                    settings[PLAYER_PERFORMANCE_OVERLAY_KEY] = nextVal
+                                }
+                            )
+                        )
+                    }
+                    if (hasSettings) {
+                        add(
+                            TvHudActionSpec(
+                                id = "settings",
+                                icon = Icons.Default.Tune,
+                                label = "Settings",
+                                highlighted = hasSettingsOverrides,
+                                focusRequester = settingsFocusRequester,
+                                onClick = {
+                                    bumpControlsTimer()
+                                    activeModal = TvModalOverlay.SETTINGS
+                                }
+                            )
+                        )
+                    }
+                    if (trackGroups.hasTracks) {
+                        add(
+                            TvHudActionSpec(
+                                id = "tracks",
+                                icon = Icons.Default.Subtitles,
+                                label = "Tracks",
+                                focusRequester = tracksFocusRequester,
+                                onClick = {
+                                    bumpControlsTimer()
+                                    activeModal = TvModalOverlay.TRACKS
+                                }
+                            )
+                        )
+                    }
+                }
+            }
+
+            val canSeekBack = progress > 0L
+            val canSeekForward = fileLength <= 0L || progress < fileLength - 1L
+            val isPaused = playbackStatus.isPausedOrEnded
+            val transportActions = remember(
+                previousEntry,
+                nextEntry,
+                sortedChapters.isNotEmpty(),
+                previousChapter,
+                nextChapter,
+                canSeekBack,
+                canSeekForward,
+                playbackStatus
+            ) {
+                buildList {
+                    if (previousEntry != null || nextEntry != null) {
+                        add(
+                            TvHudActionSpec(
+                                id = "prevEp",
+                                icon = Icons.Default.SkipPrevious,
+                                label = "Prev Ep",
+                                enabled = previousEntry != null,
+                                focusRequester = prevEpFocusRequester,
+                                onClick = {
+                                    previousEntry?.let {
+                                        bumpControlsTimer()
+                                        mediaPlayer.playEntry(it, scope)
+                                    }
+                                }
+                            )
+                        )
+                    }
+                    if (sortedChapters.isNotEmpty()) {
+                        add(
+                            TvHudActionSpec(
+                                id = "prevChap",
+                                icon = Icons.Default.FastRewind,
+                                label = "Prev Chapter",
+                                enabled = previousChapter != null,
+                                focusRequester = prevChapterFocusRequester,
+                                onClick = {
+                                    previousChapter?.let {
+                                        bumpControlsTimer()
+                                        mediaPlayer.seek(clampSeek(it.time.toLong()))
+                                    }
+                                }
+                            )
+                        )
+                    }
+                    add(
+                        TvHudActionSpec(
+                            id = "seekBack",
+                            icon = Icons.Default.Replay5,
+                            label = "-5s",
+                            enabled = canSeekBack,
+                            focusRequester = seekBackFocusRequester,
+                            onClick = {
+                                bumpControlsTimer()
+                                mediaPlayer.seek(clampSeek(mediaPlayer.progress.value - 5L))
+                            }
+                        )
+                    )
+                    add(
+                        TvHudActionSpec(
+                            id = "playPause",
+                            icon = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                            label = if (isPaused) "Play" else "Pause",
+                            enabled = playbackStatus !is PlaybackStatus.Idle,
+                            isPrimary = true,
+                            loading = playbackStatus.isLoading,
+                            animateIcon = true,
+                            focusRequester = playPauseFocusRequester,
+                            onClick = {
+                                bumpControlsTimer()
+                                mediaPlayer.setPlaying(isPaused)
+                            }
+                        )
+                    )
+                    add(
+                        TvHudActionSpec(
+                            id = "seekFwd",
+                            icon = Icons.Default.Forward10,
+                            label = "+10s",
+                            enabled = canSeekForward,
+                            focusRequester = seekForwardFocusRequester,
+                            onClick = {
+                                bumpControlsTimer()
+                                mediaPlayer.seek(clampSeek(mediaPlayer.progress.value + 10L))
+                            }
+                        )
+                    )
+                    if (sortedChapters.isNotEmpty()) {
+                        add(
+                            TvHudActionSpec(
+                                id = "nextChap",
+                                icon = Icons.Default.FastForward,
+                                label = "Next Chapter",
+                                enabled = nextChapter != null,
+                                focusRequester = nextChapterFocusRequester,
+                                onClick = {
+                                    nextChapter?.let {
+                                        bumpControlsTimer()
+                                        mediaPlayer.seek(clampSeek(it.time.toLong()))
+                                    }
+                                }
+                            )
+                        )
+                    }
+                    if (previousEntry != null || nextEntry != null) {
+                        add(
+                            TvHudActionSpec(
+                                id = "nextEp",
+                                icon = Icons.Default.SkipNext,
+                                label = "Next Ep",
+                                enabled = nextEntry != null,
+                                focusRequester = nextEpFocusRequester,
+                                onClick = {
+                                    nextEntry?.let {
+                                        bumpControlsTimer()
+                                        mediaPlayer.playEntry(it, scope)
+                                    }
+                                }
+                            )
+                        )
+                    }
+                }
+            }
+
             TvPlayerHud(
                 state = TvPlayerHudState(
                     title = displayTitle,
                     subtitle = displaySubtitle,
                     statusLine = statusLine,
                     currentClock = clockState.currentClock,
-                    progressSeconds = playerState.progress,
-                    durationSeconds = playerState.fileLength,
-                    cacheEndSeconds = playerState.cacheEnd,
+                    progressSeconds = progress,
+                    durationSeconds = fileLength,
+                    cacheEndSeconds = cacheEnd,
                     previewPositionSeconds = seekPreviewPosition,
                     chapters = sortedChapters,
                     showPerformanceOverlay = showPerformanceOverlay,
-                    diagnostics = diagnostics,
+                    diagnostics = null,
                     showChaptersStrip = showChaptersStrip,
                     controlsVisible = controlsVisible,
                     lastFocusedId = lastFocusedId
@@ -616,7 +647,8 @@ internal fun TvPlayerContent(
                     showChaptersStrip = false
                     bumpControlsTimer()
                     requestFocusSafe(playPauseFocusRequester)
-                }
+                },
+                diagnosticsFlow = mediaPlayer.diagnostics
             )
         }
 

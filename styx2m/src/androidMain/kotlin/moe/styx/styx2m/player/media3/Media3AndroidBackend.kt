@@ -89,6 +89,8 @@ class Media3AndroidBackend(
     }
 
     override fun load(source: PlaybackSource, startAt: Long) {
+        lastProgressSeconds = -1L
+        lastDurationSeconds = -1L
         sourceLabel = when (source) {
             is PlaybackSource.LocalFile -> "Local"
             is PlaybackSource.RemoteUrl -> "Stream"
@@ -185,6 +187,8 @@ class Media3AndroidBackend(
         context = null
         pendingLoad = null
         playbackStatus = PlaybackStatus.Idle
+        lastProgressSeconds = -1L
+        lastDurationSeconds = -1L
         trackRefsById.clear()
         pendingAudioTrackId = null
         pendingSubtitleTrackId = null
@@ -215,9 +219,13 @@ class Media3AndroidBackend(
             },
             update = { playerView ->
                 playerViewRef = playerView
-                playerView.resizeMode = currentAspectMode.toMedia3ResizeMode()
-                playerView.applyBlackLetterboxBackground()
-                playerView.player = player
+                val desiredResizeMode = currentAspectMode.toMedia3ResizeMode()
+                if (playerView.resizeMode != desiredResizeMode) {
+                    playerView.resizeMode = desiredResizeMode
+                }
+                if (playerView.player !== player) {
+                    playerView.player = player
+                }
                 bindSurfaceForRefreshRate(playerView)
             },
             modifier = modifier
@@ -362,12 +370,23 @@ class Media3AndroidBackend(
         }
     }
 
+    private var lastProgressSeconds = -1L
+    private var lastDurationSeconds = -1L
+
     private fun syncProgress() {
         val player = player ?: return
         val duration = player.duration.takeIf { it != C.TIME_UNSET } ?: 0L
         val position = player.currentPosition.coerceAtLeast(0L)
-        sink.onProgress(position / 1000)
-        sink.onDuration(duration.coerceAtLeast(0L) / 1000)
+        val progressSeconds = position / 1000L
+        val durationSeconds = duration.coerceAtLeast(0L) / 1000L
+        if (progressSeconds != lastProgressSeconds) {
+            lastProgressSeconds = progressSeconds
+            sink.onProgress(progressSeconds)
+        }
+        if (durationSeconds != lastDurationSeconds) {
+            lastDurationSeconds = durationSeconds
+            sink.onDuration(durationSeconds)
+        }
         sink.onPlaybackPercent(if (duration > 0) position.toFloat() / duration.toFloat() * 100F else 0F)
     }
 
@@ -770,10 +789,15 @@ private class MatroskaTitleObservingDataSource(
     }
 }
 
+private class ExposedByteArrayOutputStream : ByteArrayOutputStream() {
+    fun rawBuffer(): ByteArray = buf
+}
+
 private class MatroskaTitleParser(
     private val onTitle: (String) -> Unit
 ) {
-    private val buffer = ByteArrayOutputStream()
+    private val buffer = ExposedByteArrayOutputStream()
+    private var scannedOffset = 0
     private var done = false
 
     fun consume(source: ByteArray, offset: Int, length: Int) {
@@ -781,16 +805,20 @@ private class MatroskaTitleParser(
 
         val appendLength = minOf(length, MAX_SCAN_BYTES - buffer.size())
         buffer.write(source, offset, appendLength)
-        scan(buffer.toByteArray())
+        scan(buffer.rawBuffer(), buffer.size())
     }
 
-    private fun scan(bytes: ByteArray) {
-        val clusterIndex = bytes.indexOf(CLUSTER_ID)
-        val searchLimit = if (clusterIndex >= 0) clusterIndex else bytes.size
-        var index = bytes.indexOf(TITLE_ID, endExclusive = searchLimit)
+    private fun scan(bytes: ByteArray, size: Int) {
+        val scanStart = (scannedOffset - CLUSTER_ID.size).coerceAtLeast(0)
+        val clusterIndex = bytes.indexOf(CLUSTER_ID, startIndex = scanStart, endExclusive = size)
+        val searchLimit = if (clusterIndex >= 0) clusterIndex else size
+        var index = bytes.indexOf(TITLE_ID, startIndex = scanStart, endExclusive = searchLimit)
 
         while (index >= 0) {
-            val length = readEbmlVint(bytes, index + TITLE_ID.size) ?: return
+            val length = readEbmlVint(bytes, index + TITLE_ID.size, size) ?: run {
+                scannedOffset = index
+                return
+            }
             val valueStart = index + TITLE_ID.size + length.byteCount
             if (length.value > MAX_TITLE_BYTES) {
                 index = bytes.indexOf(TITLE_ID, startIndex = index + 1, endExclusive = searchLimit)
@@ -798,9 +826,12 @@ private class MatroskaTitleParser(
             }
 
             val valueEnd = valueStart + length.value.toInt()
-            if (valueEnd > bytes.size) return
+            if (valueEnd > size) {
+                scannedOffset = index
+                return
+            }
 
-            val title = bytes.copyOfRange(valueStart, valueEnd).toString(Charsets.UTF_8).trim()
+            val title = String(bytes, valueStart, valueEnd - valueStart, Charsets.UTF_8).trim()
             if (title.isLikelyTitle()) {
                 done = true
                 onTitle(title)
@@ -810,13 +841,14 @@ private class MatroskaTitleParser(
             index = bytes.indexOf(TITLE_ID, startIndex = index + 1, endExclusive = searchLimit)
         }
 
-        if (clusterIndex >= 0 || bytes.size >= MAX_SCAN_BYTES) {
+        scannedOffset = searchLimit
+        if (clusterIndex >= 0 || size >= MAX_SCAN_BYTES) {
             done = true
         }
     }
 
-    private fun readEbmlVint(bytes: ByteArray, offset: Int): Vint? {
-        if (offset >= bytes.size) return null
+    private fun readEbmlVint(bytes: ByteArray, offset: Int, size: Int): Vint? {
+        if (offset >= size) return null
 
         val firstByte = bytes[offset].toInt() and 0xFF
         if (firstByte == 0) return null
@@ -827,7 +859,7 @@ private class MatroskaTitleParser(
             marker = marker shr 1
             byteCount += 1
         }
-        if (byteCount > 8 || offset + byteCount > bytes.size) return null
+        if (byteCount > 8 || offset + byteCount > size) return null
 
         var value = (firstByte and (marker - 1)).toLong()
         for (i in 1 until byteCount) {

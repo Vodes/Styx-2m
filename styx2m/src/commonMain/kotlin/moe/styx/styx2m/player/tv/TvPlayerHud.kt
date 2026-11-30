@@ -12,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -23,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.flow.StateFlow
 import moe.styx.common.compose.components.darkScheme
 import moe.styx.styx2m.components.player.PlayerPerformanceOverlay
 import moe.styx.styx2m.components.player.bottomPlayerScrimBrush
@@ -38,6 +40,7 @@ internal data class TvHudActionSpec(
     val isPrimary: Boolean = false,
     val highlighted: Boolean = false,
     val loading: Boolean = false,
+    val animateIcon: Boolean = false,
     val focusRequester: FocusRequester = FocusRequester(),
     val onClick: () -> Unit = {}
 )
@@ -76,7 +79,8 @@ internal fun TvPlayerHud(
     onConfirmSeek: () -> Unit = {},
     onOpenChapters: (() -> Unit)? = null,
     onSelectChapter: (Chapter) -> Unit = {},
-    onCloseChapters: () -> Unit = {}
+    onCloseChapters: () -> Unit = {},
+    diagnosticsFlow: StateFlow<PlayerDiagnostics?>? = null
 ) {
     fun retainVisual(id: String): Boolean {
         return state.previewFocusedId == id || (!state.controlsVisible && state.lastFocusedId == id)
@@ -177,6 +181,7 @@ internal fun TvPlayerHud(
                                 isPrimary = spec.isPrimary,
                                 highlighted = spec.highlighted,
                                 loading = spec.loading,
+                                animateIcon = spec.animateIcon,
                                 retainFocusVisual = retainVisual(spec.id),
                                 focusRequester = spec.focusRequester,
                                 onMoveDown = { runCatching { seekBarFocusRequester.requestFocus() } },
@@ -196,8 +201,9 @@ internal fun TvPlayerHud(
 
         // Performance Overlay (auto-hides with HUD)
         if (state.showPerformanceOverlay) {
-            PlayerPerformanceOverlay(
-                diagnostics = state.diagnostics,
+            TvPerformanceOverlaySlot(
+                diagnosticsFlow = diagnosticsFlow,
+                staticDiagnostics = state.diagnostics,
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(start = 28.dp, end = 28.dp, top = 76.dp)
@@ -260,6 +266,7 @@ internal fun TvPlayerHud(
                             isPrimary = spec.isPrimary,
                             highlighted = spec.highlighted,
                             loading = spec.loading,
+                            animateIcon = spec.animateIcon,
                             retainFocusVisual = retainVisual(spec.id),
                             focusRequester = spec.focusRequester,
                             onMoveUp = { runCatching { seekBarFocusRequester.requestFocus() } },
@@ -323,4 +330,17 @@ internal fun TvPlayerHud(
             }
         }
     }
+}
+
+@Composable
+private fun TvPerformanceOverlaySlot(
+    diagnosticsFlow: StateFlow<PlayerDiagnostics?>?,
+    staticDiagnostics: PlayerDiagnostics?,
+    modifier: Modifier = Modifier
+) {
+    val liveDiagnostics = diagnosticsFlow?.collectAsState()?.value ?: staticDiagnostics
+    PlayerPerformanceOverlay(
+        diagnostics = liveDiagnostics,
+        modifier = modifier
+    )
 }
