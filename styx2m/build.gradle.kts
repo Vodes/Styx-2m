@@ -93,6 +93,9 @@ kotlin {
     }
 }
 
+val isDevBuild = envConfig("STYX_DEV") == "true"
+val resolvedAppName = if (isDevBuild) "Styx2m-Dev" else "Styx2m"
+
 android {
     namespace = "moe.styx.styx2m"
     compileSdk = 37
@@ -102,10 +105,15 @@ android {
         //noinspection EditedTargetSdkVersion
         targetSdk = 36
 
-        applicationId = "moe.styx.styx2m"
+        applicationId = if (isDevBuild) "moe.styx.styx2m.dev" else "moe.styx.styx2m"
         versionCode = appVersionCode
         versionName = "${project.version}"
         base.archivesName = "$applicationId-v$versionName"
+
+        manifestPlaceholders["appLabel"] = resolvedAppName
+        manifestPlaceholders["appIcon"] = if (isDevBuild) "@mipmap/ic_launcher_dev" else "@mipmap/ic_launcher"
+        manifestPlaceholders["appRoundIcon"] = if (isDevBuild) "@mipmap/ic_launcher_dev_round" else "@mipmap/ic_launcher_round"
+        manifestPlaceholders["tvBanner"] = if (isDevBuild) "@drawable/tv_banner_dev" else "@drawable/tv_banner"
     }
 
     signingConfigs {
@@ -131,6 +139,7 @@ android {
     buildTypes {
         getByName("release") {
             isMinifyEnabled = true
+            isShrinkResources = true
             signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -167,7 +176,7 @@ android {
 buildConfig {
     val siteURL = requiredEnvConfig("STYX_SITEURL")
     buildConfigField("DEBUG_TOKEN", envConfig("STYX_DEBUGTOKEN"))
-    buildConfigField("APP_NAME", "Styx2m")
+    buildConfigField("APP_NAME", resolvedAppName)
     buildConfigField("APP_VERSION", provider { "${project.version}" })
     buildConfigField("APP_SECRET", requiredEnvConfig("STYX_SECRET"))
     buildConfigField("BASE_URL", requiredEnvConfig("STYX_BASEURL")) // Example: https://api.company.com

@@ -10,10 +10,11 @@
 
     <application
             android:name=".AndroidApp"
-            android:banner="@drawable/tv_banner"
+            android:banner="${tvBanner}"
             android:enableOnBackInvokedCallback="true"
-            android:icon="@mipmap/ic_launcher"
-            android:label="Styx2m"
+            android:icon="${appIcon}"
+            android:roundIcon="${appRoundIcon}"
+            android:label="${appLabel}"
             android:windowLayoutInDisplayCutoutMode="shortEdges"
             android:windowTranslucentStatus="true"
             android:windowTranslucentNavigation="true"
