@@ -11,6 +11,7 @@ import com.edde746.mpv.MpvPlaceholderSurface
 import com.edde746.mpv.MpvPlayer
 import com.edde746.mpv.VideoRectPolicy
 import moe.styx.common.util.Log
+import moe.styx.styx2m.player.VideoAspectMode
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -75,6 +76,9 @@ internal class MpvAndroidSurfaceController(
 
     @Volatile
     private var videoDisplayHeight = 0
+
+    @Volatile
+    private var aspectMode: VideoAspectMode = VideoAspectMode.FIT
     private val lastPublishedVideoRect = AtomicReference<VideoRectPolicy.Rect?>(null)
 
     private inner class MpvSurfaceContainer(context: Context) : FrameLayout(context) {
@@ -89,16 +93,25 @@ internal class MpvAndroidSurfaceController(
         }
 
         override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-            super.onLayout(changed, left, top, right, bottom)
             val width = right - left
             val height = bottom - top
-            val videoView = videoSurfaceView ?: return
-            val planeSize = computePlaneVideoSize(width, height)
-            if (planeSize != null) {
-                val childLeft = (width - planeSize.width) / 2
-                val childTop = (height - planeSize.height) / 2
-                videoView.layout(childLeft, childTop, childLeft + planeSize.width, childTop + planeSize.height)
-                post { publishCurrentVideoRect(force = changed) }
+            val videoView = videoSurfaceView
+            val osdView = osdSurfaceView
+
+            if (osdView != null && osdView.visibility != View.GONE) {
+                osdView.layout(0, 0, width, height)
+            }
+
+            if (videoView != null && videoView.visibility != View.GONE) {
+                val planeSize = computePlaneVideoSize(width, height)
+                if (planeSize != null) {
+                    val childLeft = (width - planeSize.width) / 2
+                    val childTop = (height - planeSize.height) / 2
+                    videoView.layout(childLeft, childTop, childLeft + planeSize.width, childTop + planeSize.height)
+                    post { publishCurrentVideoRect(force = changed) }
+                } else {
+                    videoView.layout(0, 0, width, height)
+                }
             }
         }
     }
@@ -151,6 +164,12 @@ internal class MpvAndroidSurfaceController(
 
     fun updateVideoDisplayHeight(height: Int) {
         videoDisplayHeight = height.coerceAtLeast(0)
+        requestPlaneLayout(forceRectPublish = true)
+    }
+
+    fun updateAspectMode(mode: VideoAspectMode) {
+        if (aspectMode == mode) return
+        aspectMode = mode
         requestPlaneLayout(forceRectPublish = true)
     }
 
@@ -235,12 +254,25 @@ internal class MpvAndroidSurfaceController(
 
     private fun computePlaneVideoSize(containerWidth: Int, containerHeight: Int): VideoRectPolicy.Size? {
         if (!dualSurfaceEnabled || isDisposing() || !isPlaneRequested() || !isPlaneActive()) return null
-        return VideoRectPolicy.sizeFor(
-            containerWidth = containerWidth,
-            containerHeight = containerHeight,
-            videoWidth = videoDisplayWidth,
-            videoHeight = videoDisplayHeight
-        )
+        if (containerWidth <= 0 || containerHeight <= 0) return null
+        return when (aspectMode) {
+            VideoAspectMode.STRETCH -> VideoRectPolicy.Size(containerWidth, containerHeight)
+            VideoAspectMode.FILL -> VideoRectPolicy.sizeFor(
+                containerWidth = containerWidth,
+                containerHeight = containerHeight,
+                videoWidth = videoDisplayWidth,
+                videoHeight = videoDisplayHeight,
+                panscan = 1.0f
+            )
+
+            VideoAspectMode.FIT -> VideoRectPolicy.sizeFor(
+                containerWidth = containerWidth,
+                containerHeight = containerHeight,
+                videoWidth = videoDisplayWidth,
+                videoHeight = videoDisplayHeight,
+                panscan = 0.0f
+            )
+        }
     }
 
     private fun requestPlaneLayout(forceRectPublish: Boolean = false) {
@@ -249,17 +281,18 @@ internal class MpvAndroidSurfaceController(
             if (isDisposing() || !isPlaneRequested() || !isPlaneActive()) return@postOnMain
             if (forceRectPublish) lastPublishedVideoRect.set(null)
             val container = surfaceContainer ?: return@postOnMain
+            videoSurfaceView?.requestLayout()
             container.requestLayout()
-            publishCurrentVideoRect(force = forceRectPublish)
         }
     }
 
     private fun publishCurrentVideoRect(force: Boolean = false) {
         if (!dualSurfaceEnabled || isDisposing() || !isPlaneRequested() || !isPlaneActive()) return
         if (force) lastPublishedVideoRect.set(null)
+        val container = surfaceContainer ?: return
         val videoView = videoSurfaceView ?: return
         val osdView = osdSurfaceView ?: return
-        if (videoView.isLayoutRequested || osdView.isLayoutRequested) return
+        if (container.isLayoutRequested || videoView.isLayoutRequested || osdView.isLayoutRequested) return
 
         val rect = VideoRectPolicy.rectFor(
             viewportWidth = osdView.width,

@@ -305,6 +305,7 @@ class MpvAndroidBackend(
     }
 
     override fun setAspectMode(mode: VideoAspectMode) {
+        surfaceController.updateAspectMode(mode)
         if (libWasLoaded) {
             operationQueue.launch("setAspectMode") {
                 val mpv = player ?: return@launch
