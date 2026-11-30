@@ -123,6 +123,8 @@ fun TouchPlayerOverlay(
         }
     }
 
+    val overlayInsets = playerOverlayWindowInsets()
+
     Box(modifier = modifier.fillMaxSize()) {
         // Full-bleed gradient scrims extend seamlessly behind cutouts and home indicators.
         AnimatedVisibility(
@@ -138,7 +140,7 @@ fun TouchPlayerOverlay(
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
                         .background(topPlayerScrimBrush)
-                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                        .windowInsetsPadding(overlayInsets.only(WindowInsetsSides.Top))
                         .height(if (isCompactWidth) 112.dp else 104.dp)
                 )
 
@@ -147,7 +149,7 @@ fun TouchPlayerOverlay(
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
                         .background(bottomPlayerScrimBrush)
-                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                        .windowInsetsPadding(overlayInsets.only(WindowInsetsSides.Bottom))
                         .height(140.dp)
                 )
             }
@@ -156,7 +158,7 @@ fun TouchPlayerOverlay(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .windowInsetsPadding(overlayInsets)
         ) {
             val isCompactWidth = maxWidth < 460.dp
             val isWideWidth = maxWidth >= 560.dp

@@ -33,6 +33,8 @@ class AndroidApp : Application() {
 }
 
 class AppActivity : ComponentActivity() {
+    private var syncedInitialWindowFlags = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -49,6 +51,21 @@ class AppActivity : ComponentActivity() {
         }
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && !syncedInitialWindowFlags) {
+            syncedInitialWindowFlags = true
+            // ColorOS 17 withholds live OnBackAnimationCallback progress (sending 0.0)
+            // until the attached window commits a LayoutParams/flags relayout.
+            window.decorView.post {
+                val hadKeepScreenOn = (window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0
+                if (!hadKeepScreenOn) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+            }
+        }
+    }
 }
 
 fun fetchDeviceAppConfig(context: Context?): AppConfig {

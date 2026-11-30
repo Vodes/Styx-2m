@@ -45,6 +45,7 @@ private fun StyxPlayerModalSheet(
         shape = AppShapes.extraLarge,
         dragHandle = { CompactSheetDragHandle() }
     ) {
+        HidePlayerSheetSystemBars()
         content()
     }
 }
