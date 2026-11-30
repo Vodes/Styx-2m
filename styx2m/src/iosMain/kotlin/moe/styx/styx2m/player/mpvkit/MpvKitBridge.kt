@@ -1,5 +1,6 @@
 package moe.styx.styx2m.player.mpvkit
 
+import moe.styx.styx2m.player.VideoAspectMode
 import platform.UIKit.UIView
 
 var instantiateMpvKitBridge: (() -> MpvKitPlayerBridge)? = null
@@ -24,5 +25,9 @@ abstract class MpvKitPlayerBridge {
     abstract fun seekTo(positionSeconds: Double)
     abstract fun setAudioTrack(id: Int)
     abstract fun setSubtitleTrack(id: Int)
+    abstract fun setSpeed(speed: Double)
+    abstract fun setAspectMode(mode: VideoAspectMode)
+    abstract fun setSubtitleDelay(seconds: Double)
+    abstract fun getPropertyString(name: String): String?
     abstract fun showMessage(message: String, durationMillis: Int)
 }

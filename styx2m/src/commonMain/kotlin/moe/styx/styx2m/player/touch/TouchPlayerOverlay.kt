@@ -123,247 +123,260 @@ fun TouchPlayerOverlay(
         }
     }
 
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.displayCutout)
-    ) {
-        val isCompactWidth = maxWidth < 460.dp
-        val isWideWidth = maxWidth >= 560.dp
-
-        // Main HUD + Performance Overlay (hides together on timeout)
+    Box(modifier = modifier.fillMaxSize()) {
+        // Full-bleed gradient scrims extend seamlessly behind cutouts and home indicators.
         AnimatedVisibility(
             visible = state.controlsVisible && !state.isLocked,
             enter = fadeIn(),
             exit = fadeOut()
         ) {
-            Box(Modifier.fillMaxSize()) {
-                // Top gradient scrim
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val isCompactWidth = maxWidth < 460.dp
+
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(if (isCompactWidth) 112.dp else 104.dp)
                         .align(Alignment.TopCenter)
                         .background(topPlayerScrimBrush)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                        .height(if (isCompactWidth) 112.dp else 104.dp)
                 )
 
-                // Bottom gradient scrim
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(140.dp)
                         .align(Alignment.BottomCenter)
                         .background(bottomPlayerScrimBrush)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                        .height(140.dp)
                 )
+            }
+        }
 
-                // Top Header Bar
-                TouchTopBar(
-                    state = state,
-                    isCompactWidth = isCompactWidth,
-                    showClock = isWideWidth && state.currentClock.isNotBlank(),
-                    onBack = onBack,
-                    onOpenSettings = onOpenSettings,
-                    onOpenTracks = onOpenTracks,
-                    onToggleRotationLock = onToggleRotationLock,
-                    onToggleScreenLock = onToggleScreenLock,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .then(interactionRefreshModifier)
-                        .padding(
-                            horizontal = if (isCompactWidth) 10.dp else 18.dp,
-                            vertical = if (isCompactWidth) 10.dp else 12.dp
-                        )
-                )
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+        ) {
+            val isCompactWidth = maxWidth < 460.dp
+            val isWideWidth = maxWidth >= 560.dp
 
-                // Center Transport Controls (3 clean M3/Styx buttons: Prev | Play/Pause | Next)
-                TouchCenterControls(
-                    playbackStatus = state.playbackStatus,
-                    hasPrevious = state.hasPrevious,
-                    hasNext = state.hasNext,
-                    onPlayPause = onPlayPause,
-                    onPrevious = onPreviousEpisode,
-                    onNext = onNextEpisode,
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .then(interactionRefreshModifier)
-                )
-
-                // Performance Overlay (shown with HUD, rendered above center controls for readability)
-                if (state.showPerformanceOverlay) {
-                    PlayerPerformanceOverlay(
-                        diagnostics = state.diagnostics,
+            // Main HUD + Performance Overlay (hides together on timeout)
+            AnimatedVisibility(
+                visible = state.controlsVisible && !state.isLocked,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                Box(Modifier.fillMaxSize()) {
+                    // Top Header Bar
+                    TouchTopBar(
+                        state = state,
+                        isCompactWidth = isCompactWidth,
+                        showClock = isWideWidth && state.currentClock.isNotBlank(),
+                        onBack = onBack,
+                        onOpenSettings = onOpenSettings,
+                        onOpenTracks = onOpenTracks,
+                        onToggleRotationLock = onToggleRotationLock,
+                        onToggleScreenLock = onToggleScreenLock,
                         modifier = Modifier
-                            .align(Alignment.TopStart)
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .then(interactionRefreshModifier)
                             .padding(
-                                start = if (isCompactWidth) 12.dp else 20.dp,
-                                end = if (isCompactWidth) 12.dp else 20.dp,
-                                top = if (isCompactWidth) 72.dp else 66.dp
+                                horizontal = if (isCompactWidth) 10.dp else 18.dp,
+                                vertical = if (isCompactWidth) 10.dp else 12.dp
                             )
                     )
+
+                    // Center Transport Controls (3 clean M3/Styx buttons: Prev | Play/Pause | Next)
+                    TouchCenterControls(
+                        playbackStatus = state.playbackStatus,
+                        hasPrevious = state.hasPrevious,
+                        hasNext = state.hasNext,
+                        onPlayPause = onPlayPause,
+                        onPrevious = onPreviousEpisode,
+                        onNext = onNextEpisode,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .then(interactionRefreshModifier)
+                    )
+
+                    // Performance Overlay (shown with HUD, rendered above center controls for readability)
+                    if (state.showPerformanceOverlay) {
+                        PlayerPerformanceOverlay(
+                            diagnostics = state.diagnostics,
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(
+                                    start = if (isCompactWidth) 12.dp else 20.dp,
+                                    end = if (isCompactWidth) 12.dp else 20.dp,
+                                    top = if (isCompactWidth) 72.dp else 66.dp
+                                )
+                        )
+                    }
+
+                    // Bottom Timeline & Metadata
+                    TouchBottomTimeline(
+                        state = state,
+                        horizontalPadding = if (isCompactWidth) 16.dp else 24.dp,
+                        onScrubStart = onScrubStart,
+                        onScrubChange = onScrubChange,
+                        onScrubFinish = onScrubFinish,
+                        onToggleRemainingTime = onToggleRemainingTime,
+                        onOpenChapters = onOpenChapters,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .then(interactionRefreshModifier)
+                    )
                 }
-
-                // Bottom Timeline & Metadata
-                TouchBottomTimeline(
-                    state = state,
-                    horizontalPadding = if (isCompactWidth) 16.dp else 24.dp,
-                    onScrubStart = onScrubStart,
-                    onScrubChange = onScrubChange,
-                    onScrubFinish = onScrubFinish,
-                    onToggleRemainingTime = onToggleRemainingTime,
-                    onOpenChapters = onOpenChapters,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .then(interactionRefreshModifier)
-                )
             }
-        }
 
-        // Screen-locked floating unlock pill
-        AnimatedVisibility(
-            visible = state.isLocked && state.showUnlockButton,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 28.dp)
-        ) {
-            Surface(
-                onClick = onToggleScreenLock,
-                shape = CircleShape,
-                color = Color(0xFF0E1318).copy(alpha = 0.86f),
-                contentColor = darkScheme.primary,
-                tonalElevation = 4.dp
+            // Screen-locked floating unlock pill
+            AnimatedVisibility(
+                visible = state.isLocked && state.showUnlockButton,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 28.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Lock,
-                        contentDescription = "Unlock screen",
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = "Unlock",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White
-                    )
-                }
-            }
-        }
-
-        // 2x Hold-Speed pill (visible even when HUD is hidden)
-        AnimatedVisibility(
-            visible = state.isSpeedBoostActive,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = 20.dp)
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = Color(0xFF0E1318).copy(alpha = 0.84f),
-                contentColor = darkScheme.primary
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.FastForward,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = darkScheme.primary
-                    )
-                    Text(
-                        text = "2×",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                }
-            }
-        }
-
-        // Double-tap seek feedback pill
-        AnimatedVisibility(
-            visible = state.seekFeedback != null,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(
-                    if (state.seekFeedback?.isForward == true) Alignment.CenterEnd else Alignment.CenterStart
-                )
-                .padding(horizontal = if (isCompactWidth) 24.dp else 64.dp)
-        ) {
-            state.seekFeedback?.let { feedback ->
                 Surface(
+                    onClick = onToggleScreenLock,
                     shape = CircleShape,
-                    color = Color.Black.copy(alpha = 0.68f)
+                    color = Color(0xFF0E1318).copy(alpha = 0.86f),
+                    contentColor = darkScheme.primary,
+                    tonalElevation = 4.dp
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
-                            imageVector = if (feedback.isForward) Icons.Default.FastForward else Icons.Default.FastRewind,
-                            contentDescription = null,
-                            tint = darkScheme.primary,
-                            modifier = Modifier.size(20.dp)
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = "Unlock screen",
+                            modifier = Modifier.size(18.dp)
                         )
-                        val absSec = abs(feedback.deltaSeconds)
                         Text(
-                            text = if (feedback.isForward) "+${absSec}s" else "-${absSec}s",
-                            style = MaterialTheme.typography.titleSmall,
+                            text = "Unlock",
+                            style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White
                         )
                     }
                 }
             }
-        }
 
-        // Brightness / Volume vertical swipe indicator pill
-        AnimatedVisibility(
-            visible = state.swipeIndicator != null,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(
-                    if (state.swipeIndicator?.type == SwipeGestureType.BRIGHTNESS) {
-                        Alignment.CenterStart
-                    } else {
-                        Alignment.CenterEnd
+            // 2x Hold-Speed pill (visible even when HUD is hidden)
+            AnimatedVisibility(
+                visible = state.isSpeedBoostActive,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 20.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color(0xFF0E1318).copy(alpha = 0.84f),
+                    contentColor = darkScheme.primary
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.FastForward,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = darkScheme.primary
+                        )
+                        Text(
+                            text = "2×",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
                     }
-                )
-                .padding(horizontal = 24.dp)
-        ) {
-            state.swipeIndicator?.let { indicator ->
-                SwipeLevelIndicator(indicator = indicator)
+                }
             }
-        }
 
-        // Horizontal swipe-seek preview pill (visible even when HUD is hidden)
-        AnimatedVisibility(
-            visible = state.horizontalSeek != null,
-            enter = fadeIn(tween(110)),
-            exit = fadeOut(tween(120)),
-            modifier = Modifier
-                .align(Alignment.Center)
-                .padding(bottom = 16.dp)
-        ) {
-            state.horizontalSeek?.let { seek ->
-                HorizontalSeekIndicator(
-                    seek = seek,
-                    durationSeconds = state.durationSeconds
-                )
+            // Double-tap seek feedback pill
+            AnimatedVisibility(
+                visible = state.seekFeedback != null,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(
+                        if (state.seekFeedback?.isForward == true) Alignment.CenterEnd else Alignment.CenterStart
+                    )
+                    .padding(horizontal = if (isCompactWidth) 24.dp else 64.dp)
+            ) {
+                state.seekFeedback?.let { feedback ->
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.68f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (feedback.isForward) Icons.Default.FastForward else Icons.Default.FastRewind,
+                                contentDescription = null,
+                                tint = darkScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            val absSec = abs(feedback.deltaSeconds)
+                            Text(
+                                text = if (feedback.isForward) "+${absSec}s" else "-${absSec}s",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Brightness / Volume vertical swipe indicator pill
+            AnimatedVisibility(
+                visible = state.swipeIndicator != null,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(
+                        if (state.swipeIndicator?.type == SwipeGestureType.BRIGHTNESS) {
+                            Alignment.CenterStart
+                        } else {
+                            Alignment.CenterEnd
+                        }
+                    )
+                    .padding(horizontal = 24.dp)
+            ) {
+                state.swipeIndicator?.let { indicator ->
+                    SwipeLevelIndicator(indicator = indicator)
+                }
+            }
+
+            // Horizontal swipe-seek preview pill (visible even when HUD is hidden)
+            AnimatedVisibility(
+                visible = state.horizontalSeek != null,
+                enter = fadeIn(tween(110)),
+                exit = fadeOut(tween(120)),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(bottom = 16.dp)
+            ) {
+                state.horizontalSeek?.let { seek ->
+                    HorizontalSeekIndicator(
+                        seek = seek,
+                        durationSeconds = state.durationSeconds
+                    )
+                }
             }
         }
     }

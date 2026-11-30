@@ -131,6 +131,13 @@ final class MPVVideoView: UIView {
         CATransaction.commit()
     }
 
+    func updateVideoGravity(_ gravity: AVLayerVideoGravity) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        displayLayer.videoGravity = gravity
+        CATransaction.commit()
+    }
+
     func recoverDisplayLayerIfNeeded() {
         var requiresFlush = false
         if #available(iOS 14.0, *) {
@@ -165,9 +172,16 @@ final class MpvKitBridgeImpl: MpvKitPlayerBridge, @unchecked Sendable {
     private var isTerminal = false
 
     private var videoView: MPVVideoView?
+    private var videoGravity: AVLayerVideoGravity = .resizeAspect
     private var lastSigPeak: Double = 0
     private var isPaused = false
     private let eventQueue = DispatchQueue(label: "moe.styx.styx2m.mpvkit.events", qos: .userInitiated)
+    private let eventQueueKey = DispatchSpecificKey<Void>()
+
+    override init() {
+        super.init()
+        eventQueue.setSpecific(key: eventQueueKey, value: ())
+    }
 
     deinit {
         // The Kotlin object may already be finalized when Swift releases this bridge.
@@ -344,6 +358,7 @@ final class MpvKitBridgeImpl: MpvKitPlayerBridge, @unchecked Sendable {
             return videoView
         }
         let view = MPVVideoView(frame: .zero)
+        view.updateVideoGravity(videoGravity)
         videoView = view
         return view
     }
@@ -389,8 +404,81 @@ final class MpvKitBridgeImpl: MpvKitPlayerBridge, @unchecked Sendable {
         }
     }
 
+    override func setSpeed(speed: Double) {
+        // Flush ao_avfoundation's buffered audio after a speed change (matching Plezy)
+        // so speed changes and 2x hold-speed take effect immediately without clock drift.
+        eventQueue.async { [weak self] in
+            guard let self, let ctx = self.activeMpvHandle() else { return }
+            let isAvFoundationAo = self.readPropertyStringOnEventQueue(ctx, "current-ao") == "avfoundation"
+            let positionBeforeWrite = isAvFoundationAo
+                ? self.readPropertyStringOnEventQueue(ctx, "time-pos")
+                : nil
+
+            var doubleValue = speed
+            let status = mpv_set_property(ctx, "speed", MPV_FORMAT_DOUBLE, &doubleValue)
+            self.check(status, "set speed=\(speed)")
+
+            if status >= 0, isAvFoundationAo, let positionBeforeWrite, !positionBeforeWrite.isEmpty {
+                self.commandAsync(["seek", positionBeforeWrite, "absolute+exact"])
+            }
+        }
+    }
+
+    override func setAspectMode(mode: VideoAspectMode) {
+        let gravity: AVLayerVideoGravity
+        switch mode {
+        case .fill:
+            gravity = .resizeAspectFill
+            setStringPropertyAsync("keepaspect", "yes")
+            setDoublePropertyAsync("panscan", 1.0)
+        case .stretch:
+            gravity = .resize
+            setDoublePropertyAsync("panscan", 0.0)
+            setStringPropertyAsync("keepaspect", "no")
+        default:
+            gravity = .resizeAspect
+            setStringPropertyAsync("keepaspect", "yes")
+            setDoublePropertyAsync("panscan", 0.0)
+        }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.videoGravity = gravity
+            self.videoView?.updateVideoGravity(gravity)
+        }
+    }
+
+    override func setSubtitleDelay(seconds: Double) {
+        setDoublePropertyAsync("sub-delay", seconds)
+    }
+
+    override func getPropertyString(name: String) -> String? {
+        if DispatchQueue.getSpecific(key: eventQueueKey) != nil {
+            guard let ctx = activeMpvHandle() else { return nil }
+            return readPropertyStringOnEventQueue(ctx, name)
+        }
+        if Thread.isMainThread {
+            // Avoid blocking the main thread on an mpv core round-trip while vo=avfoundation may wait on main.
+            return nil
+        }
+        return eventQueue.sync { [weak self] in
+            guard let self, let ctx = self.activeMpvHandle() else { return nil }
+            return self.readPropertyStringOnEventQueue(ctx, name)
+        }
+    }
+
     override func showMessage(message: String, durationMillis: Int32) {
         commandAsync(["show-text", message, "\(durationMillis)"])
+    }
+
+    private func readPropertyStringOnEventQueue(_ ctx: OpaquePointer, _ name: String) -> String? {
+        dispatchPrecondition(condition: .onQueue(eventQueue))
+        return name.withCString { namePtr in
+            guard let cstr = mpv_get_property_string(ctx, namePtr) else {
+                return nil
+            }
+            defer { mpv_free(cstr) }
+            return safeString(cstr)
+        }
     }
 
     private func load(pathOrUrl: String, startAt: Double) {
