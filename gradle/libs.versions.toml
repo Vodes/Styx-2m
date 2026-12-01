@@ -13,7 +13,7 @@ moko-permissions = "0.20.1"
 media3 = "1.9.0"
 jellyfin-media3-ffmpeg = "1.9.0+1"
 libass-android = "0.4.0"
-styxCommonCompose = "0.7.0"
+styxCommonCompose = "0.7.1"
 
 [libraries]
 androidx-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "androidx-appcompat" }
