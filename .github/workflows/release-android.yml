@@ -9,7 +9,7 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     env:
       STYX_BASEURL: ${{ secrets.STYX_BASEURL }}
       STYX_IMAGEURL: ${{ secrets.STYX_IMAGEURL }}
@@ -29,8 +29,21 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: "gradle"
+      - name: "Resolve Android SDK cache key"
+        id: android_sdk_key
+        run: |
+          compile_sdk=$(sed -nE 's/^[[:space:]]*compileSdk[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' styx2m/build.gradle.kts | head -n1)
+          agp_version=$(sed -nE 's/^[[:space:]]*agp[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' gradle/libs.versions.toml | head -n1)
+          echo "key=android-sdk-${RUNNER_OS}-${RUNNER_ARCH}-sdk${compile_sdk:-unknown}-agp${agp_version:-unknown}" >> "$GITHUB_OUTPUT"
+      - name: "Cache Android SDK"
+        uses: actions/cache@v6
+        with:
+          path: ~/.android/sdk
+          key: ${{ steps.android_sdk_key.outputs.key }}
       - name: "Setup Android"
         uses: android-actions/setup-android@v4.0.4
+        with:
+          packages: ""
       - name: "Setup uv"
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - name: "Decode secret to keystore file"
