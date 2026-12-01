@@ -250,7 +250,7 @@ internal fun TvPlayerContent(
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyUp) return@onPreviewKeyEvent false
 
-                if (event.key == Key.Back || event.key == Key.Escape) {
+                if (event.key == Key.Escape) {
                     if (activeModal != TvModalOverlay.NONE || showChaptersStrip || controlsVisible) {
                         handleBackAction()
                         return@onPreviewKeyEvent true

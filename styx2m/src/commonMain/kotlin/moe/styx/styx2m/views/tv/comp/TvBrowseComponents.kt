@@ -1,61 +1,51 @@
 package moe.styx.styx2m.views.tv.comp
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.russhwolf.settings.get
-import io.kamel.image.KamelImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import moe.styx.common.compose.components.AppShapes
 import moe.styx.common.compose.components.search.MediaSearch
-import moe.styx.common.compose.extensions.clickableNoIndicator
-import moe.styx.common.compose.extensions.getPainter
-import moe.styx.common.compose.extensions.localizedSynopsis
-import moe.styx.common.compose.extensions.readableSize
+import moe.styx.common.compose.extensions.*
 import moe.styx.common.compose.settings
 import moe.styx.common.compose.utils.LocalGlobalNavigator
+import moe.styx.common.compose.utils.SearchState
 import moe.styx.common.compose.viewmodels.ListPosViewModel
 import moe.styx.common.compose.viewmodels.MainDataViewModelStorage
-import moe.styx.common.data.Image
 import moe.styx.common.data.Media
-import moe.styx.common.data.MediaEntry
 import moe.styx.common.extension.eqI
 import moe.styx.common.extension.toBoolean
-import moe.styx.styx2m.misc.handleDPadKeyEvents
 import moe.styx.styx2m.misc.pushMediaView
+import moe.styx.styx2m.player.PlayerView
 
-private class TvBrowserFocusState {
-    var focusedIndex: Int? = null
-    var headerHasFocus: Boolean = false
-    var initialListFocusHandled: Boolean = false
-    var resetListTargetToStart: Boolean = false
-    var previousMediaIds: List<String> = emptyList()
-}
+private const val TV_GRID_COLUMNS = 6
 
 @Composable
 fun TvMediaBrowser(
+    title: String,
     mediaSearch: MediaSearch,
+    searchState: SearchState,
     storage: MainDataViewModelStorage,
     mediaList: List<Media>,
     listPosViewModel: ListPosViewModel,
@@ -63,366 +53,408 @@ fun TvMediaBrowser(
 ) {
     val nav = LocalGlobalNavigator.current
     val scope = rememberCoroutineScope()
-    val focusState = remember { TvBrowserFocusState() }
     val preferGerman = remember { settings["prefer-german-metadata", false] }
-    val searchFocusRequester = remember { FocusRequester() }
-    val controlsFocusRequester = remember { FocusRequester() }
-    val mediaIds = remember(mediaList) { mediaList.map(Media::GUID) }
-    val initialListItemIndex = remember(listPosViewModel.scrollIndex, listPosViewModel.scrollOffset, listPosViewModel.focusedKey) {
-        if (
-            listPosViewModel.scrollIndex > 0 ||
-            listPosViewModel.scrollOffset > 0 ||
-            listPosViewModel.focusedKey.isNotBlank()
-        ) {
-            listPosViewModel.scrollIndex + 1
-        } else {
-            0
-        }
+
+    val activeFilterCount = searchState.selectedCategories.size + searchState.selectedGenres.size
+    val hasResettable = activeFilterCount > 0 || searchState.search.isNotBlank()
+
+    var showSortDialog by remember { mutableStateOf(false) }
+    var showFiltersDialog by remember { mutableStateOf(false) }
+
+    val sortChipFocus = remember { FocusRequester() }
+    val filterChipFocus = remember { FocusRequester() }
+    val gridRestoreRequester = remember { FocusRequester() }
+    val lastItemRequester = remember { FocusRequester() }
+
+    val listKey = remember(mediaList) {
+        Triple(mediaList.size, mediaList.firstOrNull()?.GUID, mediaList.lastOrNull()?.GUID)
     }
-    val listState = rememberLazyListState(initialListItemIndex, listPosViewModel.scrollOffset)
+    val initialRestoreIndex = remember(listKey) {
+        listPosViewModel.focusedKey
+            .takeIf { it.isNotBlank() }
+            ?.let { key -> mediaList.indexOfFirst { it.GUID eqI key }.takeIf { it >= 0 } }
+            ?: listPosViewModel.scrollIndex.coerceIn(0, (mediaList.size - 1).coerceAtLeast(0))
+    }
+
+    // Non-delegated state so D-pad focus changes only recompose TvFocusedMediaSpotlight, never the grid.
+    val focusedIndexState = remember(listKey) { mutableIntStateOf(initialRestoreIndex) }
+    val gridState = rememberLazyListState(
+        initialFirstVisibleItemIndex = (initialRestoreIndex / TV_GRID_COLUMNS).coerceAtLeast(0),
+        initialFirstVisibleItemScrollOffset = 0
+    )
+
+    LaunchedEffect(listKey) {
+        if (mediaList.isEmpty()) {
+            delay(32)
+            sortChipFocus.requestFocusSafely()
+            return@LaunchedEffect
+        }
+        val target = initialRestoreIndex.coerceIn(0, mediaList.lastIndex)
+        val targetRow = target / TV_GRID_COLUMNS
+        if (gridState.layoutInfo.visibleItemsInfo.none { it.index == targetRow }) {
+            gridState.scrollToItem(targetRow)
+            delay(24)
+        } else {
+            delay(32)
+        }
+        gridRestoreRequester.requestFocusSafely()
+    }
+
     val imageById = storage.imageById
     val entriesByMediaId = storage.entriesByMediaId
     val unseenCountByMediaId = if (showUnseen) storage.unseenCountByMediaId else emptyMap()
-    val focusRequesters = remember(mediaIds) {
-        List(mediaList.size) { FocusRequester() }
-    }
+    val lastRow = if (mediaList.isEmpty()) 0 else mediaList.lastIndex / TV_GRID_COLUMNS
 
-    suspend fun ensureItemVisible(index: Int) {
-        val listIndex = index + 1
-        val visibleItems = listState.layoutInfo.visibleItemsInfo
-        if (visibleItems.isEmpty()) {
-            listState.scrollToItem(listIndex)
-            return
-        }
-
-        val firstVisible = visibleItems.first().index
-        val lastVisible = visibleItems.last().index
-        if (listIndex < firstVisible) {
-            listState.scrollToItem(listIndex)
-        } else if (listIndex >= lastVisible) {
-            listState.scrollToItem((listIndex - 1).coerceAtLeast(0))
-        }
-    }
-
-    fun preferredFocusIndex(): Int? {
-        return when {
-            mediaList.isEmpty() -> null
-            focusState.resetListTargetToStart -> 0
-            listPosViewModel.focusedKey.isNotBlank() -> {
-                mediaList.indexOfFirst { it.GUID eqI listPosViewModel.focusedKey }
-                    .takeIf { it >= 0 }
-            }
-
-            focusState.focusedIndex != null && focusState.focusedIndex in mediaList.indices -> focusState.focusedIndex
-            else -> listPosViewModel.scrollIndex.coerceIn(0, mediaList.lastIndex)
-        }
-    }
-
-    LaunchedEffect(mediaIds) {
-        val resultsChanged = focusState.previousMediaIds != mediaIds
-        focusState.previousMediaIds = mediaIds
-
-        if (resultsChanged && focusState.headerHasFocus) {
-            focusState.focusedIndex = null
-            focusState.resetListTargetToStart = true
-            listPosViewModel.scrollIndex = 0
-            listPosViewModel.scrollOffset = 0
-            listPosViewModel.focusedKey = ""
-            listState.scrollToItem(0)
-        }
-
-        if (mediaList.isEmpty()) {
-            focusState.focusedIndex = null
-            return@LaunchedEffect
-        }
-
-        val initialIndex = preferredFocusIndex() ?: 0
-        if (!focusState.initialListFocusHandled && !focusState.headerHasFocus) {
-            ensureItemVisible(initialIndex)
-            delay(32)
-            focusRequesters.getOrNull(initialIndex)?.requestFocus()
-            focusState.initialListFocusHandled = true
-        } else if (focusState.focusedIndex !in mediaList.indices) {
-            focusState.focusedIndex = initialIndex
-        }
-    }
-
-    fun moveFocus(fromIndex: Int, step: Int) {
-        if (mediaList.isEmpty()) {
-            return
-        }
-
-        val target = fromIndex + step
-        if (target !in mediaList.indices) {
-            return
-        }
-
-        scope.launch {
-            ensureItemVisible(target)
-            focusRequesters.getOrNull(target)?.requestFocus()
-        }
-    }
-
-    fun focusListTarget() {
-        preferredFocusIndex()?.let { target ->
-            scope.launch {
-                ensureItemVisible(target)
-                focusRequesters.getOrNull(target)?.requestFocus()
-            }
-        }
-    }
-
-    Column(Modifier.fillMaxSize()) {
-        Surface(
-            Modifier.fillMaxSize().padding(10.dp, 8.dp, 10.dp, 10.dp),
-            shape = AppShapes.extraLarge,
-            color = MaterialTheme.colorScheme.surfaceColorAtElevation(1.dp),
-            tonalElevation = 1.dp
-        ) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                item(key = "tv-search-header", contentType = "header") {
-                    TvMediaSearchHeader(
-                        mediaSearch = mediaSearch,
-                        searchFocusRequester = searchFocusRequester,
-                        controlsFocusRequester = controlsFocusRequester,
-                        onHeaderFocused = {
-                            focusState.headerHasFocus = true
-                        },
-                        onMoveDownToList = {
-                            if (mediaList.isNotEmpty()) {
-                                focusListTarget()
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                if (mediaList.isEmpty()) {
-                    item(key = "tv-empty-state", contentType = "empty") {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 36.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("No media matched the current filters.", style = MaterialTheme.typography.titleMedium)
-                        }
-                    }
-                    return@LazyColumn
-                }
-
-                itemsIndexed(
-                    mediaList,
-                    key = { _, media -> media.GUID },
-                    contentType = { _, _ -> "media" }
-                ) { index, media ->
-                    val mediaId = media.GUID.lowercase()
-                    val entries = entriesByMediaId[mediaId].orEmpty()
-                    TvMediaListItem(
-                        media = media,
-                        image = imageById[media.thumbID?.lowercase()],
-                        entries = entries,
-                        preferGerman = preferGerman,
-                        focusRequester = focusRequesters[index],
-                        unseenCount = unseenCountByMediaId[mediaId] ?: 0,
-                        onFocused = {
-                            focusState.headerHasFocus = false
-                            focusState.resetListTargetToStart = false
-                            focusState.focusedIndex = index
-                            listPosViewModel.scrollIndex = index
-                            listPosViewModel.scrollOffset = 0
-                            listPosViewModel.focusedKey = media.GUID
-                        },
-                        onMoveUp = if (index > 0) {
-                            { moveFocus(index, -1) }
-                        } else {
-                            {
-                                scope.launch {
-                                    controlsFocusRequester.requestFocus()
-                                }
-                            }
-                        },
-                        onMoveDown = if (index < mediaList.lastIndex) {
-                            { moveFocus(index, 1) }
-                        } else {
-                            null
-                        },
-                        onOpen = {
-                            listPosViewModel.focusedKey = media.GUID
-                            nav.pushMediaView(media)
-                        }
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TvMediaListItem(
-    media: Media,
-    image: Image?,
-    entries: List<MediaEntry>,
-    preferGerman: Boolean,
-    focusRequester: FocusRequester,
-    unseenCount: Int,
-    onFocused: () -> Unit,
-    onMoveUp: (() -> Unit)?,
-    onMoveDown: (() -> Unit)?,
-    onOpen: () -> Unit
-) {
-    var hasFocus by remember { mutableStateOf(false) }
-    val synopsis = remember(media, preferGerman) { media.localizedSynopsis(preferGerman) }
-    val genresLabel = remember(media.genres) {
-        media.genres?.split(",")
-            ?.asSequence()
-            ?.map(String::trim)
-            ?.filter(String::isNotEmpty)
-            ?.take(3)
-            ?.joinToString("  •  ")
-            .orEmpty()
-    }
-    val interactionSource = remember { MutableInteractionSource() }
-    val progressLabel = remember(media, entries, unseenCount) {
-        if (media.isSeries.toBoolean()) {
-            buildList {
-                add("${entries.size} episodes")
-                if (unseenCount > 0) {
-                    add("$unseenCount unwatched")
-                }
-            }.joinToString("  •  ")
-        } else {
-            entries.firstOrNull()?.fileSize?.readableSize() ?: "Movie"
-        }
-    }
-
-    Box(
-        Modifier.fillMaxWidth()
-            .focusRequester(focusRequester)
-            .onFocusChanged {
-                hasFocus = it.isFocused
-                if (it.isFocused) {
-                    onFocused()
-                }
-            }
-            .handleDPadKeyEvents(onUp = onMoveUp, onDown = onMoveDown, onEnter = onOpen)
-            .focusable(interactionSource = interactionSource)
-            .clickableNoIndicator { onOpen() }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth()
-                .border(
-                    2.dp,
-                    if (hasFocus) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
-                    AppShapes.large
-                ),
-            shape = AppShapes.large,
-            tonalElevation = if (hasFocus) 4.dp else 1.dp,
-            color = MaterialTheme.colorScheme.surfaceColorAtElevation(if (hasFocus) 4.dp else 1.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
-                Modifier.fillMaxWidth().padding(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.Top
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                TvMediaPoster(mediaName = media.name, image = image)
-
-                Column(
-                    Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
                     Text(
-                        media.name,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = if (hasFocus) FontWeight.SemiBold else FontWeight.Medium
-                    )
-                    if (genresLabel.isNotBlank()) {
-                        Text(
-                            genresLabel,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    Text(
-                        progressLabel,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (!synopsis.isNullOrBlank()) {
-                        Text(
-                            synopsis,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodyLarge
-                        )
-                    }
-                    Text(
-                        "Press center to open details.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (hasFocus) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        }
+                        text = mediaList.size.toString(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                     )
                 }
             }
+
+            Row(
+                modifier = Modifier
+                    .tvFocusGroup(
+                        restoreFocus = false,
+                        trapUp = true,
+                        trapRight = true
+                    ),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val sortArrow = if (searchState.sortDescending) "↓" else "↑"
+                TvM3Chip(
+                    text = "${searchState.sortType.displayName} $sortArrow",
+                    icon = Icons.AutoMirrored.Filled.Sort,
+                    focusRequester = sortChipFocus,
+                    onClick = { showSortDialog = true }
+                )
+
+                if (mediaSearch.supportsFilters) {
+                    TvM3Chip(
+                        text = if (activeFilterCount > 0) "Filters ($activeFilterCount)" else "Filters",
+                        icon = Icons.Default.FilterList,
+                        selected = activeFilterCount > 0,
+                        useSecondary = activeFilterCount > 0,
+                        focusRequester = filterChipFocus,
+                        onClick = { showFiltersDialog = true }
+                    )
+                }
+
+                if (hasResettable) {
+                    TvM3Chip(
+                        text = "Reset",
+                        icon = Icons.Default.Refresh,
+                        onClick = {
+                            mediaSearch.updateState { current ->
+                                current.copy(
+                                    search = "",
+                                    selectedGenres = emptyList(),
+                                    selectedCategories = emptyList()
+                                )
+                            }
+                        }
+                    )
+                }
+
+                TvClockText(modifier = Modifier.padding(start = 6.dp))
+            }
         }
 
-        if (unseenCount > 0) {
-            Surface(
-                modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
-                shape = AppShapes.large,
-                color = MaterialTheme.colorScheme.secondary,
-                tonalElevation = 3.dp
+        if (mediaList.isNotEmpty()) {
+            TvFocusedMediaSpotlight(
+                mediaList = mediaList,
+                focusedIndexState = focusedIndexState,
+                storage = storage,
+                showUnseen = showUnseen,
+                preferGerman = preferGerman
+            )
+        }
+
+        if (mediaList.isEmpty()) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
             ) {
                 Text(
-                    unseenCount.toString(),
-                    modifier = Modifier.padding(10.dp, 5.dp),
-                    color = MaterialTheme.colorScheme.onSecondary,
-                    style = MaterialTheme.typography.labelLarge
+                    text = "No titles match the current filters.",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            TvLazyGrid(
+                items = mediaList,
+                columns = TV_GRID_COLUMNS,
+                state = gridState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .focusRestorer(),
+                contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp),
+                horizontalSpacing = 12.dp,
+                verticalSpacing = 14.dp,
+                rowKey = { _, rowItems -> rowItems.first().GUID },
+                contentType = "tv-poster-row"
+            ) { index, media ->
+                val mediaId = media.GUID.lowercase()
+                val entries = entriesByMediaId[mediaId].orEmpty()
+                val col = index % TV_GRID_COLUMNS
+                val row = index / TV_GRID_COLUMNS
+                val isRightEdge = col == TV_GRID_COLUMNS - 1 || index == mediaList.lastIndex
+                val isLastRow = row == lastRow
+                val isOrphanAboveRaggedRow = !isLastRow && (index + TV_GRID_COLUMNS > mediaList.lastIndex)
+
+                val progress = remember(media.GUID, storage.revision) {
+                    storage.mediaProgressFraction(media, entries)
+                }
+
+                val cardRequester = when {
+                    index == initialRestoreIndex -> gridRestoreRequester
+                    index == mediaList.lastIndex -> lastItemRequester
+                    else -> null
+                }
+
+                TvPosterCard(
+                    title = media.name,
+                    image = media.thumbID?.lowercase()?.let(imageById::get),
+                    unseenCount = unseenCountByMediaId[mediaId] ?: 0,
+                    progress = progress,
+                    focusRequester = cardRequester,
+                    onFocused = {
+                        focusedIndexState.intValue = index
+                        listPosViewModel.scrollIndex = (index - col).coerceAtLeast(0)
+                        listPosViewModel.scrollOffset = 0
+                        listPosViewModel.focusedKey = media.GUID
+                    },
+                    onOpen = {
+                        listPosViewModel.focusedKey = media.GUID
+                        nav.pushMediaView(media)
+                    },
+                    onQuickPlay = {
+                        if (nav.current is PlayerView) return@TvPosterCard
+                        val entry = storage.entryToPlay(media, entries) ?: return@TvPosterCard
+                        listPosViewModel.focusedKey = media.GUID
+                        nav.push(PlayerView(entry.GUID, storage.progressFor(entry)))
+                    },
+                    modifier = Modifier.focusProperties {
+                        if (isRightEdge) right = FocusRequester.Cancel
+                        if (isLastRow) down = FocusRequester.Cancel
+                        if (isOrphanAboveRaggedRow) down = lastItemRequester
+                    }
                 )
             }
         }
     }
+
+    if (showSortDialog) {
+        TvSortSelectionDialog(
+            state = searchState,
+            onDismiss = {
+                showSortDialog = false
+                scope.launch {
+                    delay(24)
+                    sortChipFocus.requestFocusSafely()
+                }
+            },
+            onSelectSort = { sortType ->
+                mediaSearch.updateState { current -> current.copy(sortType = sortType) }
+                showSortDialog = false
+                scope.launch {
+                    delay(24)
+                    sortChipFocus.requestFocusSafely()
+                }
+            },
+            onToggleDirection = {
+                mediaSearch.updateState { current -> current.copy(sortDescending = !current.sortDescending) }
+            }
+        )
+    }
+
+    if (showFiltersDialog) {
+        TvFilterSelectionDialog(
+            state = searchState,
+            availableCategories = mediaSearch.categories,
+            availableGenres = mediaSearch.genres,
+            onDismiss = {
+                showFiltersDialog = false
+                scope.launch {
+                    delay(24)
+                    filterChipFocus.requestFocusSafely()
+                }
+            },
+            onToggleCategory = { category ->
+                mediaSearch.updateState { current ->
+                    val next = current.selectedCategories.toMutableList()
+                    if (next.any { it.GUID eqI category.GUID }) {
+                        next.removeAll { it.GUID eqI category.GUID }
+                    } else {
+                        next.add(category)
+                    }
+                    current.copy(selectedCategories = next)
+                }
+            },
+            onToggleGenre = { genre ->
+                mediaSearch.updateState { current ->
+                    val next = current.selectedGenres.toMutableList()
+                    val existing = next.indexOfFirst { it eqI genre }
+                    if (existing >= 0) next.removeAt(existing) else next.add(genre)
+                    current.copy(selectedGenres = next)
+                }
+            },
+            onClearAll = {
+                mediaSearch.updateState { current ->
+                    current.copy(selectedCategories = emptyList(), selectedGenres = emptyList())
+                }
+            }
+        )
+    }
 }
 
 @Composable
-private fun TvMediaPoster(
-    mediaName: String,
-    image: Image?
+private fun TvFocusedMediaSpotlight(
+    mediaList: List<Media>,
+    focusedIndexState: State<Int>,
+    storage: MainDataViewModelStorage,
+    showUnseen: Boolean,
+    preferGerman: Boolean
 ) {
-    val painter = image?.getPainter()
-    Box(Modifier.width(96.dp).aspectRatio(0.71f)) {
-        if (painter != null) {
-            KamelImage(
-                { painter },
-                contentDescription = mediaName,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().padding(2.dp).clip(AppShapes.medium),
-                onLoading = {
-                    Box(
-                        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant)
+    val media = mediaList.getOrNull(focusedIndexState.value) ?: return
+    val mediaId = media.GUID.lowercase()
+    val entries = storage.entriesByMediaId[mediaId].orEmpty()
+    val unseenCount = if (showUnseen) storage.unseenCountByMediaId[mediaId] ?: 0 else 0
+    val synopsis = remember(media.GUID, preferGerman) { media.localizedSynopsis(preferGerman) }
+    val genresLabel = remember(media.GUID) { media.genreList(limit = 4).joinToString(" · ") }
+    val metaLabel = remember(media.GUID, entries.size, unseenCount) {
+        if (media.isSeries.toBoolean()) {
+            buildList {
+                add("${entries.size} episodes")
+                if (unseenCount > 0) add("$unseenCount unwatched")
+            }.joinToString(" · ")
+        } else {
+            entries.firstOrNull()?.fileSize?.readableSize()?.let { "Movie · $it" } ?: "Movie"
+        }
+    }
+    val nextBadge = remember(media.GUID, storage.revision) {
+        storage.nextActionBadge(media, entries)
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(92.dp),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = media.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Text(
+                        text = metaLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1
                     )
                 }
-            )
-        } else {
-            Box(
-                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center
+                if (genresLabel.isNotBlank()) {
+                    Text(
+                        text = genresLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (!synopsis.isNullOrBlank()) {
+                    Text(
+                        text = synopsis,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.tertiaryContainer
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = nextBadge,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            maxLines = 1
+                        )
+                    }
+                }
                 Text(
-                    mediaName,
-                    modifier = Modifier.padding(12.dp),
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis
+                    text = "OK Details  ·  Hold OK Play",
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

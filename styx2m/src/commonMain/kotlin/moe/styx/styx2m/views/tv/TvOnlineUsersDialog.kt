@@ -1,0 +1,190 @@
+package moe.styx.styx2m.views.tv
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import moe.styx.common.compose.components.misc.ResolvedActiveUser
+import moe.styx.common.compose.components.misc.TvSelectableSurface
+import moe.styx.common.compose.components.misc.deviceTypeIcon
+import moe.styx.common.compose.components.misc.resolveWith
+import moe.styx.common.compose.extensions.requestFocusSafely
+import moe.styx.common.compose.threads.Heartbeats
+import moe.styx.common.compose.viewmodels.MainDataViewModel
+import moe.styx.common.data.Media
+import moe.styx.common.extension.toBoolean
+import moe.styx.styx2m.views.tv.comp.TvOverlayDialog
+
+@Composable
+internal fun TvOnlineUsersDialog(
+    sm: MainDataViewModel,
+    onDismiss: () -> Unit,
+    onOpenMedia: (Media) -> Unit
+) {
+    val storage by sm.storageFlow.collectAsState()
+    val activeUsers by Heartbeats.currentUserState.collectAsState()
+    val resolvedUsers = remember(activeUsers, storage.revision) {
+        activeUsers.resolveWith(storage)
+    }
+    val firstRowRequester = remember { FocusRequester() }
+
+    LaunchedEffect(resolvedUsers.isNotEmpty()) {
+        if (resolvedUsers.isNotEmpty()) {
+            delay(48)
+            firstRowRequester.requestFocusSafely()
+        }
+    }
+
+    TvOverlayDialog(
+        title = "Online Users",
+        subtitle = if (resolvedUsers.isEmpty()) "No one else is online right now." else "Select someone watching to open that title.",
+        icon = Icons.Default.People,
+        widthFraction = 0.50f,
+        onDismiss = onDismiss
+    ) {
+        if (resolvedUsers.isEmpty()) {
+            Text(
+                text = "Nobody is currently active.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 12.dp)
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                itemsIndexed(
+                    resolvedUsers,
+                    key = { index, item -> "${item.activeUser.user.GUID}-$index" },
+                    contentType = { _, _ -> "online-user" }
+                ) { index, resolved ->
+                    TvOnlineUserRow(
+                        resolved = resolved,
+                        focusRequester = if (index == 0) firstRowRequester else null,
+                        onClick = {
+                            resolved.media?.let(onOpenMedia)
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvOnlineUserRow(
+    resolved: ResolvedActiveUser,
+    focusRequester: FocusRequester?,
+    onClick: () -> Unit
+) {
+    val user = resolved.activeUser
+    val activity = user.mediaActivity
+    val media = resolved.media
+    val entry = resolved.entry
+    var isFocused by remember { mutableStateOf(false) }
+
+    TvSelectableSurface(
+        onActivate = onClick,
+        enabled = media != null,
+        shape = RoundedCornerShape(14.dp),
+        focusRequester = focusRequester,
+        onFocusedChanged = { isFocused = it },
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = deviceTypeIcon(user.deviceType),
+                contentDescription = user.deviceType.ifBlank { "Device" },
+                modifier = Modifier.size(22.dp)
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = user.user.name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (activity != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (activity.playing) Icons.Default.PlayArrow else Icons.Default.Pause,
+                            contentDescription = if (activity.playing) "Playing" else "Paused",
+                            modifier = Modifier.size(14.dp),
+                            tint = if (isFocused) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary
+                        )
+                        val watchingText = if (media != null && entry != null) {
+                            if (media.isSeries.toBoolean()) "${media.name} · Ep ${entry.entryNumber}" else media.name
+                        } else {
+                            "Watching something"
+                        }
+                        Text(
+                            text = watchingText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isFocused) {
+                                MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "Browsing",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            if (media != null) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (isFocused) {
+                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.16f)
+                    } else {
+                        MaterialTheme.colorScheme.tertiaryContainer
+                    }
+                ) {
+                    Text(
+                        text = "Open",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isFocused) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+        }
+    }
+}

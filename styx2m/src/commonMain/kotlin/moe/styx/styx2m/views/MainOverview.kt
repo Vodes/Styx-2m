@@ -35,6 +35,7 @@ import moe.styx.styx2m.misc.pushMediaView
 import moe.styx.styx2m.views.misc.LoginView
 import moe.styx.styx2m.views.misc.OutdatedView
 import moe.styx.styx2m.views.tabs.Tabs
+import moe.styx.styx2m.views.tv.TvAppShell
 
 internal val FloatingBottomNavContentPadding = 128.dp
 private val FloatingBottomNavBottomPadding = 42.dp
@@ -85,7 +86,15 @@ class MainOverview : Screen {
         LaunchedEffect(Unit) {
             settings["episode-list-index"] = 0
         }
-        TabNavigator(defaultTab) {
+        TabNavigator(defaultTab) { tabNavigator ->
+            if (isTv) {
+                TvAppShell(
+                    sm = sm,
+                    overviewSm = overviewSm,
+                    currentTab = tabNavigator.current
+                )
+                return@TabNavigator
+            }
             MainScaffold(
                 Modifier.fillMaxSize(),
                 title = BuildConfig.APP_NAME,

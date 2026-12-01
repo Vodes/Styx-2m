@@ -11,9 +11,11 @@ import moe.styx.common.compose.extensions.createTabOptions
 import moe.styx.common.compose.navigation.Tab
 import moe.styx.common.compose.navigation.TabOptions
 import moe.styx.common.compose.utils.LocalGlobalNavigator
+import moe.styx.common.compose.utils.LocalIsTv
 import moe.styx.common.compose.utils.LocalLayoutSize
 import moe.styx.styx2m.misc.pushMediaView
 import moe.styx.styx2m.views.FloatingBottomNavContentPadding
+import moe.styx.styx2m.views.tv.TvScheduleView
 
 class ScheduleTab : Tab {
     override val index: UInt
@@ -27,6 +29,10 @@ class ScheduleTab : Tab {
 
     @Composable
     override fun Content() {
+        if (LocalIsTv.current) {
+            TvScheduleView()
+            return
+        }
         val nav = LocalGlobalNavigator.current
         val sizes = LocalLayoutSize.current
         val bottomPadding = if (!sizes.isWide && Platform.current == Platform.IOS) FloatingBottomNavContentPadding else 0.dp

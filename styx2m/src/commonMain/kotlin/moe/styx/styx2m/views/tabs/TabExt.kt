@@ -57,7 +57,7 @@ internal fun Tab.barWithListComp(
     val processedMedia = remember(flow, filtered, favourites) { flow.filterMedia(filtered, favourites) }
     Column(Modifier.fillMaxSize()) {
         if (isTv) {
-            TvMediaBrowser(mediaSearch, storage, processedMedia, listPosViewModel, showUnseen)
+            TvMediaBrowser(options.title, mediaSearch, flow, storage, processedMedia, listPosViewModel, showUnseen)
         } else {
             Column(Modifier.fillMaxSize()) {
                 mediaSearch.Component(Modifier.fillMaxWidth().padding(10.dp))

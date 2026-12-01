@@ -63,7 +63,7 @@ internal fun TvModalOverlayScaffold(
             .fillMaxSize()
             .background(Color.Black.copy(alpha = 0.72f))
             .onPreviewKeyEvent {
-                if (it.type == KeyEventType.KeyUp && (it.key == Key.Back || it.key == Key.Escape)) {
+                if (it.type == KeyEventType.KeyUp && it.key == Key.Escape) {
                     onDismiss()
                     true
                 } else {
