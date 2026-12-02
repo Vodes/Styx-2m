@@ -16,13 +16,9 @@ import moe.styx.styx2m.misc.getProgress
 import moe.styx.styx2m.misc.secondsDurationString
 import kotlin.math.roundToInt
 
-internal fun MainDataViewModelStorage.findWatchedEntry(entry: MediaEntry): MediaWatched? {
-    return watchedByEntryId[entry.GUID.lowercase()]
-}
+internal fun MainDataViewModelStorage.findWatchedEntry(entry: MediaEntry): MediaWatched? = watchedByEntryId[entry.GUID.lowercase()]
 
-internal fun MainDataViewModelStorage.progressFor(entry: MediaEntry): Long {
-    return findWatchedEntry(entry).getProgress()
-}
+internal fun MainDataViewModelStorage.progressFor(entry: MediaEntry): Long = findWatchedEntry(entry).getProgress()
 
 internal fun MainDataViewModelStorage.entryToPlay(media: Media, entries: List<MediaEntry>): MediaEntry? {
     if (entries.isEmpty()) {
@@ -69,9 +65,7 @@ internal fun MainDataViewModelStorage.entryToPlay(media: Media, entries: List<Me
     return nextAfterCompleted ?: lastCompletedEntry
 }
 
-internal fun MainDataViewModelStorage.entryToPlay(mediaStorage: MediaStorage): MediaEntry? {
-    return entryToPlay(mediaStorage.media, mediaStorage.entries)
-}
+internal fun MainDataViewModelStorage.entryToPlay(mediaStorage: MediaStorage): MediaEntry? = entryToPlay(mediaStorage.media, mediaStorage.entries)
 
 internal fun MainDataViewModelStorage.playLabel(media: Media, entry: MediaEntry?): String {
     if (entry == null) return "Open"
@@ -88,9 +82,7 @@ internal fun MainDataViewModelStorage.playLabel(media: Media, entry: MediaEntry?
     }
 }
 
-internal fun MainDataViewModelStorage.playLabel(mediaStorage: MediaStorage): String {
-    return playLabel(mediaStorage.media, entryToPlay(mediaStorage))
-}
+internal fun MainDataViewModelStorage.playLabel(mediaStorage: MediaStorage): String = playLabel(mediaStorage.media, entryToPlay(mediaStorage))
 
 internal fun MainDataViewModelStorage.mediaProgressFraction(media: Media, entries: List<MediaEntry>): Float {
     val target = entryToPlay(media, entries) ?: return 0f
@@ -134,6 +126,7 @@ internal fun MediaWatched.progressSummaryLabel(): String? {
         }
 
         pct > 0 -> "$pct%"
+
         else -> null
     }
 }

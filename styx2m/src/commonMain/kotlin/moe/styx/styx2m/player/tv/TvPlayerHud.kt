@@ -82,9 +82,7 @@ internal fun TvPlayerHud(
     onCloseChapters: () -> Unit = {},
     diagnosticsFlow: StateFlow<PlayerDiagnostics?>? = null
 ) {
-    fun retainVisual(id: String): Boolean {
-        return state.previewFocusedId == id || (!state.controlsVisible && state.lastFocusedId == id)
-    }
+    fun retainVisual(id: String): Boolean = state.previewFocusedId == id || (!state.controlsVisible && state.lastFocusedId == id)
 
     fun focusNeighbor(items: List<TvHudActionSpec>, currentIndex: Int, direction: Int): (() -> Unit)? {
         var idx = currentIndex + direction

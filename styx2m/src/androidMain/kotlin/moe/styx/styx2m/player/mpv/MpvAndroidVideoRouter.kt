@@ -80,7 +80,7 @@ internal class MpvAndroidVideoRouter(
 
         if (!config.usesMediaCodecVo) {
             val needsGlDvReshape = GpuVoPolicy.softwareDecodeNeedsDvReshaping(pendingDvProfile, "auto", hwdecCurrent) &&
-                    currentGlVo != "gpu-next"
+                currentGlVo != "gpu-next"
             if ((hwdecFailureAdded || needsGlDvReshape) && !isDisposing()) {
                 operationQueue.launch("glHwdecFallback") {
                     val mpv = currentPlayer() ?: return@launch

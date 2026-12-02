@@ -31,8 +31,7 @@ fun Long.secondsDurationString(): String {
 fun Navigator.pushMediaView(media: Media, replace: Boolean = false) {
     val view = if (settings["is-tv", false])
         TvMediaDetailView(media.GUID)
-    else
-        if (media.isSeries.toBoolean()) AnimeDetailView(media.GUID) else MovieDetailView(media.GUID)
+    else if (media.isSeries.toBoolean()) AnimeDetailView(media.GUID) else MovieDetailView(media.GUID)
     if (replace)
         this.replace(view)
     else

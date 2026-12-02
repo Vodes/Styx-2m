@@ -70,22 +70,21 @@ internal fun Tab.barWithListComp(
     }
 }
 
-private fun getGridCells(sizes: LayoutSizes): GridCells {
-    return if (sizes.isLandScape) {
-        when (val value = settings["landscape-cards", "7"]) {
-            "Adaptive" -> GridCells.Adaptive(sizes.height.dp / 3.3F)
-            else -> {
-                val number = value.toIntOrNull() ?: 7
-                GridCells.Fixed(number)
-            }
+private fun getGridCells(sizes: LayoutSizes): GridCells = if (sizes.isLandScape) {
+    when (val value = settings["landscape-cards", "7"]) {
+        "Adaptive" -> GridCells.Adaptive(sizes.height.dp / 3.3F)
+
+        else -> {
+            val number = value.toIntOrNull() ?: 7
+            GridCells.Fixed(number)
         }
-    } else
-        when (settings["portrait-cards", "3"]) {
-            "3" -> GridCells.Fixed(3)
-            "4" -> GridCells.Fixed(4)
-            else -> GridCells.Fixed(5)
-        }
-}
+    }
+} else
+    when (settings["portrait-cards", "3"]) {
+        "3" -> GridCells.Fixed(3)
+        "4" -> GridCells.Fixed(4)
+        else -> GridCells.Fixed(5)
+    }
 
 @Composable
 private fun MediaGrid(

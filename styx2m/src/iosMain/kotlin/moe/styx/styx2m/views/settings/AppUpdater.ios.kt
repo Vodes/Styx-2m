@@ -95,6 +95,7 @@ actual fun AppUpdateControls(requestedVersion: String?, modifier: Modifier) {
             }
 
             is IosUpdateState.Message -> Text(current.text, style = MaterialTheme.typography.labelMedium)
+
             IosUpdateState.Idle -> Unit
         }
     }

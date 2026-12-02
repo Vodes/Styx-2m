@@ -171,7 +171,10 @@ class MainOverview : Screen {
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(
-                        start = 18.dp, top = 10.dp, end = 18.dp, bottom = FloatingBottomNavBottomPadding
+                        start = 18.dp,
+                        top = 10.dp,
+                        end = 18.dp,
+                        bottom = FloatingBottomNavBottomPadding
                     ),
                 contentAlignment = Alignment.Center
             ) {
@@ -218,9 +221,11 @@ fun SideNavRail(parentNav: Navigator, isLandscape: Boolean) {
         else
             Spacer(Modifier.height(50.dp))
         NavigationRailItem(
-            selected = false, onClick = { parentNav.push(SettingsView()) },
+            selected = false,
+            onClick = { parentNav.push(SettingsView()) },
             icon = { Icon(Icons.Filled.Settings, "Settings") },
-            label = { Text("Settings") }, alwaysShowLabel = true,
+            label = { Text("Settings") },
+            alwaysShowLabel = true,
         )
     }
 }

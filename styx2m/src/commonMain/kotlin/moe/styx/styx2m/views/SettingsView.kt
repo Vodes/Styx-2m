@@ -58,25 +58,29 @@ class SettingsView : Screen {
                     ExpandableSettings(
                         "Appearance Settings",
                         vm.isExpanded(SettingsSection.Appearance),
-                        { vm.toggle(SettingsSection.Appearance) }) {
+                        { vm.toggle(SettingsSection.Appearance) }
+                    ) {
                         AppearanceSettings()
                     }
                     ExpandableSettings(
                         "Metadata Settings",
                         vm.isExpanded(SettingsSection.Metadata),
-                        { vm.toggle(SettingsSection.Metadata) }) {
+                        { vm.toggle(SettingsSection.Metadata) }
+                    ) {
                         MetadataSettings()
                     }
                     ExpandableSettings(
                         "Tracking Settings",
                         vm.isExpanded(SettingsSection.Tracking),
-                        { vm.toggle(SettingsSection.Tracking) }) {
+                        { vm.toggle(SettingsSection.Tracking) }
+                    ) {
                         TrackingSettings()
                     }
                     ExpandableSettings(
                         "App Settings",
                         vm.isExpanded(SettingsSection.App),
-                        { vm.toggle(SettingsSection.App) }) {
+                        { vm.toggle(SettingsSection.App) }
+                    ) {
                         AppSettings()
                     }
                     if (!sizes.isWide) {

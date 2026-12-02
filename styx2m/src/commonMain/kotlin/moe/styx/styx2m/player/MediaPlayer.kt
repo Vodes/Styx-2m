@@ -207,6 +207,7 @@ class MediaPlayer(val initialEntryID: String, val startAt: Long = 0L) : PlayerBa
             val selectedSubtitleId = tracks.firstOrNull { it.type == PlayerTrackType.SUBTITLE && it.isSelected }?.id
             when {
                 result.subtitlesDisabled && selectedSubtitleId != null -> backend.setSubtitleTrack(-1)
+
                 !result.subtitlesDisabled && result.subtitleTrackId != null && selectedSubtitleId != result.subtitleTrackId ->
                     backend.setSubtitleTrack(result.subtitleTrackId)
             }
@@ -221,31 +222,29 @@ class MediaPlayer(val initialEntryID: String, val startAt: Long = 0L) : PlayerBa
         )
     }
 
-    private fun automaticTrackSelectionKey(tracks: List<PlayerTrack>): String {
-        return buildString {
-            append(currentEntry.value)
+    private fun automaticTrackSelectionKey(tracks: List<PlayerTrack>): String = buildString {
+        append(currentEntry.value)
+        append('|')
+        append(mediaPreferences.hashCode())
+        append('|')
+        append(manualAudioOverrideId)
+        append('|')
+        append(manualSubtitleOverrideId)
+        tracks.forEach { track ->
             append('|')
-            append(mediaPreferences.hashCode())
-            append('|')
-            append(manualAudioOverrideId)
-            append('|')
-            append(manualSubtitleOverrideId)
-            tracks.forEach { track ->
-                append('|')
-                append(track.id)
-                append(':')
-                append(track.type)
-                append(':')
-                append(track.language)
-                append(':')
-                append(track.title)
-                append(':')
-                append(track.isDefault)
-                append(':')
-                append(track.isForced)
-                append(':')
-                append(track.isSelected)
-            }
+            append(track.id)
+            append(':')
+            append(track.type)
+            append(':')
+            append(track.language)
+            append(':')
+            append(track.title)
+            append(':')
+            append(track.isDefault)
+            append(':')
+            append(track.isForced)
+            append(':')
+            append(track.isSelected)
         }
     }
 }

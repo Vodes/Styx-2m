@@ -137,10 +137,8 @@ object TrackPreferenceSelector {
             .firstOrNull()
     }
 
-    private fun PlayerTrack.matchesAnyLanguage(languages: List<String>): Boolean {
-        return languages.any { language ->
-            language.languageAliases().any { alias -> matchesLanguage(alias.trim().lowercase()) }
-        }
+    private fun PlayerTrack.matchesAnyLanguage(languages: List<String>): Boolean = languages.any { language ->
+        language.languageAliases().any { alias -> matchesLanguage(alias.trim().lowercase()) }
     }
 
     private fun PlayerTrack.matchesLanguage(language: String): Boolean {
@@ -150,13 +148,11 @@ object TrackPreferenceSelector {
         return normalized == language || normalizedTitle.contains(language)
     }
 
-    private fun String.languageAliases(): List<String> {
-        return when (trim().lowercase()) {
-            "de", "deu", "ger", "german", "deutsch" -> germanLanguageCodes
-            "en", "eng", "english" -> englishLanguageCodes
-            "ja", "jp", "jpn", "japanese", "japanisch" -> japaneseLanguageCodes
-            else -> listOf(this)
-        }
+    private fun String.languageAliases(): List<String> = when (trim().lowercase()) {
+        "de", "deu", "ger", "german", "deutsch" -> germanLanguageCodes
+        "en", "eng", "english" -> englishLanguageCodes
+        "ja", "jp", "jpn", "japanese", "japanisch" -> japaneseLanguageCodes
+        else -> listOf(this)
     }
 
     private val germanLanguageCodes = listOf("de", "deu", "ger", "german", "deutsch")

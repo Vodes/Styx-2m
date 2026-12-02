@@ -57,9 +57,9 @@ fun AppSettings() {
         )
         Text(
             "Deletes all the files without actually deleting the login information.\n" +
-                    "That's why this is preferable to doing it in the system app settings..\n" +
-                    "This will exit the app after.\n" +
-                    "This may or may not break the app.",
+                "That's why this is preferable to doing it in the system app settings..\n" +
+                "This will exit the app after.\n" +
+                "This may or may not break the app.",
             style = MaterialTheme.typography.labelMedium,
             modifier = Modifier.padding(5.dp)
         )

@@ -244,10 +244,15 @@ internal fun TvSettingsView() {
                                 }
 
                                 TvSettingsCategory.Appearance -> AppearanceSettings()
+
                                 TvSettingsCategory.Metadata -> MetadataSettings()
+
                                 TvSettingsCategory.Tracking -> TrackingSettings()
+
                                 TvSettingsCategory.App -> AppSettings()
+
                                 TvSettingsCategory.Player -> MpvSettings()
+
                                 TvSettingsCategory.About -> TvAboutPane(mainSm)
                             }
                         }

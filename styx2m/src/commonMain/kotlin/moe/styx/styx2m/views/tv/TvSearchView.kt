@@ -234,6 +234,7 @@ internal fun TvSearchView(
                         }
                         true
                     }
+
                     else -> {
                         val ch = hardwareKeyToChar(event.key) ?: return@onPreviewKeyEvent false
                         setQuery(query + ch)

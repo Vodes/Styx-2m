@@ -447,7 +447,7 @@ private fun TvSeriesDetailContent(
                                         ?.let { storage.imageById[it.lowercase()] }
                                     val isWatched = watched != null && watched.maxProgress >= 85F
                                     val isRestoreTarget = restoreEntryId != null &&
-                                            entry.GUID.equals(restoreEntryId, ignoreCase = true)
+                                        entry.GUID.equals(restoreEntryId, ignoreCase = true)
                                     val rowRequester = when {
                                         isRestoreTarget -> restoreEpisodeRequester
                                         index == 0 -> firstEpisodeRequester

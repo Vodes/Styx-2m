@@ -44,8 +44,11 @@ internal fun TvTrackSelectionOverlay(
         val selectedAudioIdx = audioTracks.indexOfFirst { it.isSelected }
         val target = when {
             selectedAudioIdx >= 0 -> audioFocusRequesters.getOrNull(selectedAudioIdx)
+
             audioFocusRequesters.isNotEmpty() -> audioFocusRequesters.first()
+
             subtitleDisabled -> subFocusRequesters.firstOrNull()
+
             else -> {
                 val selectedSubIdx = subtitleTracks.indexOfFirst { it.isSelected }.coerceAtLeast(0)
                 subFocusRequesters.getOrNull(selectedSubIdx + 1) ?: subFocusRequesters.firstOrNull()

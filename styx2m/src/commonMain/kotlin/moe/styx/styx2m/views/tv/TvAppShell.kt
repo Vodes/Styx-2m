@@ -126,6 +126,7 @@ internal fun TvAppShell(
         exitArmed = false
         when (dest) {
             TvNavDestination.Search -> shellState.showSearch = true
+
             TvNavDestination.Favourites -> {
                 shellState.showSearch = false
                 tabNavigator.current = Tabs.favsTab

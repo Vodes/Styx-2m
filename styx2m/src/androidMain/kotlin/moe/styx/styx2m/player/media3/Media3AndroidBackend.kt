@@ -315,8 +315,8 @@ class Media3AndroidBackend(
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             Log.d("Media3") {
                 "Media item transition: reason=$reason, mediaId=${mediaItem?.mediaId}, " +
-                        "localUri=${mediaItem?.localConfiguration?.uri}, requestMetadata=${mediaItem?.requestMetadata}, " +
-                        "mediaMetadata=${mediaItem?.mediaMetadata?.describeForLog()}"
+                    "localUri=${mediaItem?.localConfiguration?.uri}, requestMetadata=${mediaItem?.requestMetadata}, " +
+                    "mediaMetadata=${mediaItem?.mediaMetadata?.describeForLog()}"
             }
         }
 
@@ -426,12 +426,12 @@ class Media3AndroidBackend(
     private fun logMediaMetadata(mediaMetadata: MediaMetadata) {
         Log.d("Media3") {
             "MediaMetadata changed: title=${mediaMetadata.title.quoteForLog()}, " +
-                    "displayTitle=${mediaMetadata.displayTitle.quoteForLog()}, " +
-                    "subtitle=${mediaMetadata.subtitle.quoteForLog()}, " +
-                    "description=${mediaMetadata.description.quoteForLog()}, " +
-                    "durationMs=${mediaMetadata.durationMs}, " +
-                    "mediaType=${mediaMetadata.mediaType}, " +
-                    "extras=${mediaMetadata.extras.describeForLog()}"
+                "displayTitle=${mediaMetadata.displayTitle.quoteForLog()}, " +
+                "subtitle=${mediaMetadata.subtitle.quoteForLog()}, " +
+                "description=${mediaMetadata.description.quoteForLog()}, " +
+                "durationMs=${mediaMetadata.durationMs}, " +
+                "mediaType=${mediaMetadata.mediaType}, " +
+                "extras=${mediaMetadata.extras.describeForLog()}"
         }
     }
 
@@ -456,19 +456,17 @@ class Media3AndroidBackend(
         }
     }
 
-    private fun readEmbeddedMetadata(context: Context, uri: Uri): Map<String, String> {
-        return runCatching {
-            MediaMetadataRetriever().use { retriever ->
-                retriever.setDataSource(context, uri)
+    private fun readEmbeddedMetadata(context: Context, uri: Uri): Map<String, String> = runCatching {
+        MediaMetadataRetriever().use { retriever ->
+            retriever.setDataSource(context, uri)
 
-                RETRIEVER_KEYS.mapNotNull { (key, label) ->
-                    retriever.extractMetadata(key)?.trim()?.takeIf(String::isNotBlank)?.let { label to it }
-                }.toMap()
-            }
-        }.onFailure {
-            Log.w("Media3") { "Failed to read embedded metadata with MediaMetadataRetriever for $uri: ${it.message}" }
-        }.getOrDefault(emptyMap())
-    }
+            RETRIEVER_KEYS.mapNotNull { (key, label) ->
+                retriever.extractMetadata(key)?.trim()?.takeIf(String::isNotBlank)?.let { label to it }
+            }.toMap()
+        }
+    }.onFailure {
+        Log.w("Media3") { "Failed to read embedded metadata with MediaMetadataRetriever for $uri: ${it.message}" }
+    }.getOrDefault(emptyMap())
 
     private fun syncTitle(mediaMetadata: MediaMetadata) {
         val title = mediaMetadata.title?.toString()?.trim()
@@ -546,13 +544,11 @@ class Media3AndroidBackend(
 
     private fun CharSequence?.quoteForLog(): String = this?.toString()?.let { "'$it'" } ?: "<null>"
 
-    private fun MediaMetadata.describeForLog(): String {
-        return "title=${title.quoteForLog()}, " +
-                "displayTitle=${displayTitle.quoteForLog()}, " +
-                "subtitle=${subtitle.quoteForLog()}, " +
-                "description=${description.quoteForLog()}, " +
-                "durationMs=$durationMs, mediaType=$mediaType, extras=${extras.describeForLog()}"
-    }
+    private fun MediaMetadata.describeForLog(): String = "title=${title.quoteForLog()}, " +
+        "displayTitle=${displayTitle.quoteForLog()}, " +
+        "subtitle=${subtitle.quoteForLog()}, " +
+        "description=${description.quoteForLog()}, " +
+        "durationMs=$durationMs, mediaType=$mediaType, extras=${extras.describeForLog()}"
 
     private fun android.os.Bundle?.describeForLog(): String {
         val bundle = this ?: return "<null>"
@@ -561,15 +557,11 @@ class Media3AndroidBackend(
         }
     }
 
-    private fun Map<String, String>.describeForLog(): String {
-        return entries.joinToString(prefix = "{", postfix = "}") { (key, value) -> "$key='$value'" }
-    }
+    private fun Map<String, String>.describeForLog(): String = entries.joinToString(prefix = "{", postfix = "}") { (key, value) -> "$key='$value'" }
 
-    private fun Metadata.describeEntries(): String {
-        return (0 until length()).joinToString(prefix = "[", postfix = "]") { index ->
-            val entry = get(index)
-            "${entry.javaClass.name}: $entry"
-        }
+    private fun Metadata.describeEntries(): String = (0 until length()).joinToString(prefix = "[", postfix = "]") { index ->
+        val entry = get(index)
+        "${entry.javaClass.name}: $entry"
     }
 
     private fun logTracks(tracks: Tracks) {
@@ -596,9 +588,9 @@ class Media3AndroidBackend(
             else -> ""
         }
         return "{id=$id, label=$label, labels=$labels, language=$language, " +
-                "selectionFlags=$selectionFlags, roleFlags=$roleFlags, codecs=$codecs, " +
-                "containerMimeType=$containerMimeType, sampleMimeType=$sampleMimeType$mediaSpecific, " +
-                "metadata=${metadata?.describeEntries() ?: "<null>"}, customData=$customData}"
+            "selectionFlags=$selectionFlags, roleFlags=$roleFlags, codecs=$codecs, " +
+            "containerMimeType=$containerMimeType, sampleMimeType=$sampleMimeType$mediaSpecific, " +
+            "metadata=${metadata?.describeEntries() ?: "<null>"}, customData=$customData}"
     }
 
     @OptIn(UnstableApi::class)
@@ -728,9 +720,7 @@ class Media3AndroidBackend(
             MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE to "captureFramerate"
         )
 
-        fun trackId(groupIndex: Int, trackIndex: Int): Int {
-            return groupIndex * 1000 + trackIndex
-        }
+        fun trackId(groupIndex: Int, trackIndex: Int): Int = groupIndex * 1000 + trackIndex
     }
 }
 
@@ -738,9 +728,7 @@ private class StyxMedia3DataSourceFactory(
     private val upstreamFactory: DataSource.Factory,
     private val onMatroskaTitle: (String) -> Unit
 ) : DataSource.Factory {
-    override fun createDataSource(): DataSource {
-        return MatroskaTitleObservingDataSource(upstreamFactory.createDataSource(), onMatroskaTitle)
-    }
+    override fun createDataSource(): DataSource = MatroskaTitleObservingDataSource(upstreamFactory.createDataSource(), onMatroskaTitle)
 }
 
 private class MatroskaTitleObservingDataSource(
@@ -859,8 +847,8 @@ private class MatroskaTitleParser(
         return Vint(byteCount, value)
     }
 
-    private fun String.isLikelyTitle(): Boolean {
-        return isNotBlank() && length <= MAX_TITLE_CHARS && !contains('\uFFFD') && none { it.isISOControl() && it !in "\t\r\n" }
+    private fun String.isLikelyTitle(): Boolean = isNotBlank() && length <= MAX_TITLE_CHARS && !contains('\uFFFD') && none {
+        it.isISOControl() && it !in "\t\r\n"
     }
 
     private data class Vint(val byteCount: Int, val value: Long)

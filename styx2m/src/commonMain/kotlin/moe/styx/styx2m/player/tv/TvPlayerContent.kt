@@ -73,9 +73,9 @@ internal fun TvPlayerContent(
     val sortedChapters = remember(chapters) { chapters.normalizedSorted() }
     val trackGroups = rememberPlayerTrackGroups(trackList)
     val hasSettings = mediaPlayer.capabilities.supportsDiagnostics ||
-            mediaPlayer.capabilities.supportsPlaybackSpeed ||
-            mediaPlayer.capabilities.supportsAspectMode ||
-            mediaPlayer.capabilities.supportsSubtitleDelay
+        mediaPlayer.capabilities.supportsPlaybackSpeed ||
+        mediaPlayer.capabilities.supportsAspectMode ||
+        mediaPlayer.capabilities.supportsSubtitleDelay
     val defaultTopToolFocus = when {
         trackGroups.hasTracks -> tracksFocusRequester
         hasSettings -> settingsFocusRequester

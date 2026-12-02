@@ -28,7 +28,9 @@ fun PlayerTrack.displayTitle(): String {
         }
 
         lang != null -> lang
+
         label != null -> label
+
         else -> "Track #$id"
     }
 }
@@ -53,19 +55,17 @@ fun PlayerTrack.displayMetadata(): String? {
     return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
 }
 
-private fun formatLanguageLabel(raw: String): String {
-    return when (raw.lowercase()) {
-        "en", "eng" -> "English"
-        "ja", "jpn" -> "Japanese"
-        "de", "deu", "ger" -> "German"
-        "fr", "fra", "fre" -> "French"
-        "es", "spa" -> "Spanish"
-        "it", "ita" -> "Italian"
-        "pt", "por" -> "Portuguese"
-        "ru", "rus" -> "Russian"
-        "ko", "kor" -> "Korean"
-        "zh", "zho", "chi" -> "Chinese"
-        "und" -> "Unknown"
-        else -> raw.replaceFirstChar { it.uppercase() }
-    }
+private fun formatLanguageLabel(raw: String): String = when (raw.lowercase()) {
+    "en", "eng" -> "English"
+    "ja", "jpn" -> "Japanese"
+    "de", "deu", "ger" -> "German"
+    "fr", "fra", "fre" -> "French"
+    "es", "spa" -> "Spanish"
+    "it", "ita" -> "Italian"
+    "pt", "por" -> "Portuguese"
+    "ru", "rus" -> "Russian"
+    "ko", "kor" -> "Korean"
+    "zh", "zho", "chi" -> "Chinese"
+    "und" -> "Unknown"
+    else -> raw.replaceFirstChar { it.uppercase() }
 }

@@ -114,6 +114,7 @@ class MpvAndroidBackend(
                 is MpvEvent.EndFile -> {
                     when (event.reason) {
                         EndFileReason.Eof -> updateStatus(PlaybackStatus.EOF)
+
                         EndFileReason.Error -> {
                             val detail = event.errorMessage ?: event.error?.name ?: "Unknown mpv error"
                             sink.onError("MPV", "Playback error: $detail")
@@ -519,9 +520,7 @@ class MpvAndroidBackend(
 
     private fun isNotBuffering(): Boolean = playbackStatus !is PlaybackStatus.Buffering
 
-    private fun canChangeTrack(): Boolean {
-        return playerInitialized && playbackStatus in arrayOf(PlaybackStatus.Playing, PlaybackStatus.Paused)
-    }
+    private fun canChangeTrack(): Boolean = playerInitialized && playbackStatus in arrayOf(PlaybackStatus.Playing, PlaybackStatus.Paused)
 
     private fun collectMpvDiagnostics(mpv: MpvPlayer): PlayerDiagnostics {
         val runtime = Runtime.getRuntime()

@@ -177,9 +177,13 @@ class MpvKitIosBackend(
         bridge.onPropertyChange = letProperty@{ name, value ->
             when (name) {
                 "time-pos" -> (value as? Double)?.let { sink.onProgress(it.toLong()) }
+
                 "duration" -> (value as? Double)?.let { sink.onDuration(it.toLong()) }
+
                 "demuxer-cache-time" -> (value as? Double)?.let { sink.onCacheEnd(it.toLong()) }
+
                 "percent-pos" -> (value as? Double)?.let { sink.onPlaybackPercent(it.toFloat()) }
+
                 "pause" -> {
                     isPaused = value as? Boolean ?: return@letProperty
                     updateStatus()
@@ -201,6 +205,7 @@ class MpvKitIosBackend(
                 }
 
                 "metadata/by-key/title" -> (value as? String)?.trim()?.takeIf(String::isNotBlank)?.let(sink::onMediaTitle)
+
                 "track-list" -> {
                     diagnosticsCollector.reset()
                     val raw = value as? String ?: return@letProperty
@@ -246,6 +251,7 @@ class MpvKitIosBackend(
                 }
 
                 "error" -> sink.onError("MPV", "MPV playback error.")
+
                 else -> Log.d("MPVKit") { "Event - $eventName" }
             }
         }
@@ -276,9 +282,7 @@ class MpvKitIosBackend(
         sink.onPlaybackStatus(status)
     }
 
-    private fun canChangeTrack(): Boolean {
-        return playerInitialized && playbackStatus in arrayOf(PlaybackStatus.Playing, PlaybackStatus.Paused)
-    }
+    private fun canChangeTrack(): Boolean = playerInitialized && playbackStatus in arrayOf(PlaybackStatus.Playing, PlaybackStatus.Paused)
 
     @OptIn(ExperimentalForeignApi::class)
     private fun currentAppMemoryMb(): Double? = memScoped {

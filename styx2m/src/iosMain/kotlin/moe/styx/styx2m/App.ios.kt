@@ -53,8 +53,6 @@ fun fetchDeviceAppConfig(): AppConfig {
     )
 }
 
-private fun iosDirectory(directory: ULong): String {
-    return NSSearchPathForDirectoriesInDomains(directory, NSUserDomainMask, true)
-        .firstOrNull() as? String
-        ?: error("Could not resolve iOS sandbox directory: $directory")
-}
+private fun iosDirectory(directory: ULong): String = NSSearchPathForDirectoriesInDomains(directory, NSUserDomainMask, true)
+    .firstOrNull() as? String
+    ?: error("Could not resolve iOS sandbox directory: $directory")

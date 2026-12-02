@@ -24,7 +24,6 @@ import moe.styx.common.compose.viewmodels.MediaStorage
 import moe.styx.common.data.Media
 import moe.styx.styx2m.misc.pushMediaView
 
-
 @Composable
 fun MetadataArea(
     mediaStorage: MediaStorage,

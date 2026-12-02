@@ -23,9 +23,7 @@ private class IosPlayerSystemController : PlayerSystemController {
         ensureVolumeViewAttached()
     }
 
-    override fun getBrightness(): Float {
-        return UIScreen.mainScreen.brightness.toFloat().coerceIn(0f, 1f)
-    }
+    override fun getBrightness(): Float = UIScreen.mainScreen.brightness.toFloat().coerceIn(0f, 1f)
 
     override fun setBrightness(value: Float) {
         if (initialBrightness == null) {
@@ -86,7 +84,7 @@ private class IosPlayerSystemController : PlayerSystemController {
         val scenes = UIApplication.sharedApplication.connectedScenes.mapNotNull { it as? UIWindowScene }
         val foregroundScene = scenes.firstOrNull {
             it.activationState == UISceneActivationStateForegroundActive ||
-                    it.activationState == UISceneActivationStateForegroundInactive
+                it.activationState == UISceneActivationStateForegroundInactive
         } ?: scenes.firstOrNull()
         val windows = foregroundScene?.windows?.mapNotNull { it as? UIWindow }.orEmpty()
         return windows.firstOrNull { it.isKeyWindow() } ?: windows.firstOrNull()

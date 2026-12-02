@@ -97,6 +97,7 @@ actual fun AppUpdateControls(requestedVersion: String?, modifier: Modifier) {
             }
 
             is UpdateState.Message -> Text(current.text, style = MaterialTheme.typography.labelMedium)
+
             UpdateState.Idle -> Unit
         }
     }
@@ -160,9 +161,7 @@ private fun Context.installApk(apk: File): UpdateState {
     }
 }
 
-private fun Context.canInstallPackages(): Boolean {
-    return Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()
-}
+private fun Context.canInstallPackages(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()
 
 private fun Context.openUnknownSourcesSettings() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {

@@ -232,19 +232,15 @@ internal class DisplayRefreshRateController(
         return scored.minByOrNull { it.second }?.first
     }
 
-    private fun resolveDisplay(): Display? {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            runCatching { activity?.display }.getOrNull()
-                ?: displayManager?.getDisplay(Display.DEFAULT_DISPLAY)
-        } else {
-            @Suppress("DEPRECATION")
-            (appContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)?.defaultDisplay
-        }
+    private fun resolveDisplay(): Display? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        runCatching { activity?.display }.getOrNull()
+            ?: displayManager?.getDisplay(Display.DEFAULT_DISPLAY)
+    } else {
+        @Suppress("DEPRECATION")
+        (appContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)?.defaultDisplay
     }
 
-    private fun readCurrentDisplayRefreshRate(): Float {
-        return resolveDisplay()?.mode?.refreshRate?.takeIf { it > 0f } ?: 0f
-    }
+    private fun readCurrentDisplayRefreshRate(): Float = resolveDisplay()?.mode?.refreshRate?.takeIf { it > 0f } ?: 0f
 
     companion object {
         const val MATCH_REFRESH_RATE_KEY = "match-refresh-rate"

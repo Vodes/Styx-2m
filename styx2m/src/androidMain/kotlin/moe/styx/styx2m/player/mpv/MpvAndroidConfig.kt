@@ -268,11 +268,11 @@ private fun displaySupportsDolbyVision(display: Display?): Boolean {
 private fun raisesGraphicsBlackInDolbyVision(): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
     return Build.SOC_MANUFACTURER.equals("Amlogic", ignoreCase = true) &&
-            !Build.MANUFACTURER.equals("Amazon", ignoreCase = true)
+        !Build.MANUFACTURER.equals("Amazon", ignoreCase = true)
 }
 
 private fun videoPlaneLagsGraphics(isTv: Boolean): Boolean {
     if (!isTv || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
     return Build.SOC_MANUFACTURER.equals("Amlogic", ignoreCase = true) ||
-            Build.SOC_MANUFACTURER.equals("Mediatek", ignoreCase = true)
+        Build.SOC_MANUFACTURER.equals("Mediatek", ignoreCase = true)
 }

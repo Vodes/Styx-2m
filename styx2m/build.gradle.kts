@@ -8,6 +8,16 @@ plugins {
     alias(libs.plugins.buildConfig)
     alias(libs.plugins.dotenv)
     alias(libs.plugins.kotlinx.serialization)
+    alias(libs.plugins.ktlint)
+}
+
+ktlint {
+    version.set(libs.versions.ktlint.get())
+    filter {
+        exclude { element ->
+            element.file.invariantSeparatorsPath.contains("/build/generated/")
+        }
+    }
 }
 
 repositories {
@@ -31,15 +41,13 @@ val dotEnv by lazy {
     DotEnvBuilder.dotEnv { addFileIfExists(rootProject.file(".env")) }
 }
 
-fun envConfig(name: String): String? =
-    System.getenv(name)?.takeIf { it.isNotBlank() }
-        ?: dotEnv[name]?.takeIf { it.isNotBlank() }
+fun envConfig(name: String): String? = System.getenv(name)?.takeIf { it.isNotBlank() }
+    ?: dotEnv[name]?.takeIf { it.isNotBlank() }
 
-fun requiredEnvConfig(name: String) =
-    providers.provider {
-        envConfig(name)
-            ?: error("Missing $name. Set it as an environment variable or in the root .env file.")
-    }
+fun requiredEnvConfig(name: String) = providers.provider {
+    envConfig(name)
+        ?: error("Missing $name. Set it as an environment variable or in the root .env file.")
+}
 
 kotlin {
     jvmToolchain(21)

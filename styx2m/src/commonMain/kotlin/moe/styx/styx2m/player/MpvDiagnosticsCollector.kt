@@ -51,7 +51,7 @@ internal class MpvDiagnosticsCollector {
                 ?: prop("video-format")?.uppercase()
             val w = propLong("video-params/w")
             val h = propLong("video-params/h")
-            val resolution = if (w != null && h != null && w > 0 && h > 0) "${w}x${h}" else null
+            val resolution = if (w != null && h != null && w > 0 && h > 0) "${w}x$h" else null
             val containerFps = propDouble("container-fps")?.let { formatFixed(it, 2) }
             val hwdec = prop("hwdec-current")?.let { if (it == "no") "software" else it }
             val activeVo = prop("current-vo")

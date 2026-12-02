@@ -27,22 +27,18 @@ fun formatPlaybackSpeed(speed: Float, includeNormalLabel: Boolean = false): Stri
     if (abs(speed - 1.0f) < 0.01f) {
         return if (includeNormalLabel) "1× (Normal)" else "1×"
     }
-    return "${speed}×".replace(".0×", "×")
+    return "$speed×".replace(".0×", "×")
 }
 
-fun formatSubtitleDelay(delayMs: Long): String {
-    return if (delayMs >= 0L) "+${delayMs}ms" else "${delayMs}ms"
-}
+fun formatSubtitleDelay(delayMs: Long): String = if (delayMs >= 0L) "+${delayMs}ms" else "${delayMs}ms"
 
 fun hasActiveSettingsOverrides(
     playbackSpeed: Float,
     aspectMode: VideoAspectMode,
     subtitleDelayMs: Long
-): Boolean {
-    return abs(playbackSpeed - 1.0f) > 0.01f ||
-            aspectMode != VideoAspectMode.FIT ||
-            subtitleDelayMs != 0L
-}
+): Boolean = abs(playbackSpeed - 1.0f) > 0.01f ||
+    aspectMode != VideoAspectMode.FIT ||
+    subtitleDelayMs != 0L
 
 fun buildPlayerHeaderLabels(
     mediaName: String,
@@ -149,13 +145,11 @@ data class PlayerTrackGroups(
 }
 
 @Composable
-fun rememberPlayerTrackGroups(tracks: List<PlayerTrack>): PlayerTrackGroups {
-    return remember(tracks) {
-        PlayerTrackGroups(
-            audioTracks = tracks.filter { it.type == PlayerTrackType.AUDIO },
-            subtitleTracks = tracks.filter { it.type == PlayerTrackType.SUBTITLE }
-        )
-    }
+fun rememberPlayerTrackGroups(tracks: List<PlayerTrack>): PlayerTrackGroups = remember(tracks) {
+    PlayerTrackGroups(
+        audioTracks = tracks.filter { it.type == PlayerTrackType.AUDIO },
+        subtitleTracks = tracks.filter { it.type == PlayerTrackType.SUBTITLE }
+    )
 }
 
 @Composable

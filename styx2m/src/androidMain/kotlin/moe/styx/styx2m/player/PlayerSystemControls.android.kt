@@ -194,11 +194,11 @@ actual fun PlayerMediaSessionEffect(
         }
         val speed = if (playbackStatus is PlaybackStatus.Playing) 1.0f else 0.0f
         var actions = PlaybackState.ACTION_PLAY or
-                PlaybackState.ACTION_PAUSE or
-                PlaybackState.ACTION_PLAY_PAUSE or
-                PlaybackState.ACTION_SEEK_TO or
-                PlaybackState.ACTION_FAST_FORWARD or
-                PlaybackState.ACTION_REWIND
+            PlaybackState.ACTION_PAUSE or
+            PlaybackState.ACTION_PLAY_PAUSE or
+            PlaybackState.ACTION_SEEK_TO or
+            PlaybackState.ACTION_FAST_FORWARD or
+            PlaybackState.ACTION_REWIND
         if (hasNext) actions = actions or PlaybackState.ACTION_SKIP_TO_NEXT
         if (hasPrevious) actions = actions or PlaybackState.ACTION_SKIP_TO_PREVIOUS
 
@@ -211,9 +211,10 @@ actual fun PlayerMediaSessionEffect(
     }
 }
 
-actual fun currentClockTimeString(offsetSeconds: Long): String {
-    return DateFormat.format("HH:mm", System.currentTimeMillis() + offsetSeconds * 1000L).toString()
-}
+actual fun currentClockTimeString(offsetSeconds: Long): String = DateFormat.format(
+    "HH:mm",
+    System.currentTimeMillis() + offsetSeconds * 1000L
+).toString()
 
 @Composable
 actual fun PlayerBackHandler(enabled: Boolean, onBack: () -> Unit) {

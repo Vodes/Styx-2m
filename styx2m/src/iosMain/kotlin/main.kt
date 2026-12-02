@@ -6,6 +6,7 @@ import moe.styx.styx2m.App
 import moe.styx.styx2m.setupIosApp
 import platform.UIKit.UIViewController
 
+@Suppress("ktlint:standard:function-naming")
 fun MainViewController(): UIViewController {
     setupIosApp()
     return ComposeUIViewController {

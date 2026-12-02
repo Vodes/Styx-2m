@@ -185,7 +185,9 @@ internal fun TvScheduleView() {
                 val count = if (day == null) totalCount else (itemsByDay[day]?.size ?: 0)
                 val label = when {
                     day == null && count > 0 -> "All · $count"
+
                     day == null -> "All"
+
                     else -> {
                         val base = if (day == today) "${day.shortLabel()} (Today)" else day.shortLabel()
                         if (count > 0) "$base · $count" else base

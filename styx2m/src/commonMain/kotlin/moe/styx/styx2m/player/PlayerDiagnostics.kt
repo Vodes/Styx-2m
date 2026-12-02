@@ -44,8 +44,8 @@ data class VideoDiagnostics(
 ) {
     fun hasData(): Boolean =
         !codec.isNullOrBlank() || !resolution.isNullOrBlank() || !fps.isNullOrBlank() ||
-                !bitrate.isNullOrBlank() || !decoder.isNullOrBlank() || !vo.isNullOrBlank() ||
-                !aspect.isNullOrBlank()
+            !bitrate.isNullOrBlank() || !decoder.isNullOrBlank() || !vo.isNullOrBlank() ||
+            !aspect.isNullOrBlank()
 }
 
 data class AudioDiagnostics(
@@ -56,7 +56,7 @@ data class AudioDiagnostics(
 ) {
     fun hasData(): Boolean =
         !codec.isNullOrBlank() || !sampleRate.isNullOrBlank() ||
-                !channels.isNullOrBlank() || !bitrate.isNullOrBlank()
+            !channels.isNullOrBlank() || !bitrate.isNullOrBlank()
 }
 
 data class ColorDiagnostics(
@@ -67,7 +67,7 @@ data class ColorDiagnostics(
 ) {
     fun hasData(): Boolean =
         !pixelFormat.isNullOrBlank() || !matrix.isNullOrBlank() ||
-                !primaries.isNullOrBlank() || !transfer.isNullOrBlank()
+            !primaries.isNullOrBlank() || !transfer.isNullOrBlank()
 }
 
 data class HdrDiagnostics(
@@ -78,7 +78,7 @@ data class HdrDiagnostics(
 ) {
     fun hasData(): Boolean =
         !maxLuma.isNullOrBlank() || !minLuma.isNullOrBlank() ||
-                !maxCll.isNullOrBlank() || !maxFall.isNullOrBlank()
+            !maxCll.isNullOrBlank() || !maxFall.isNullOrBlank()
 }
 
 data class PerformanceDiagnostics(
@@ -89,7 +89,7 @@ data class PerformanceDiagnostics(
 ) {
     fun hasData(): Boolean =
         !renderFps.isNullOrBlank() || !displayFps.isNullOrBlank() ||
-                !avSync.isNullOrBlank() || !droppedFrames.isNullOrBlank()
+            !avSync.isNullOrBlank() || !droppedFrames.isNullOrBlank()
 }
 
 data class BufferDiagnostics(
@@ -100,7 +100,7 @@ data class BufferDiagnostics(
 ) {
     fun hasData(): Boolean =
         !duration.isNullOrBlank() || !cacheUsed.isNullOrBlank() ||
-                !cacheLimit.isNullOrBlank() || !speed.isNullOrBlank()
+            !cacheLimit.isNullOrBlank() || !speed.isNullOrBlank()
 }
 
 data class AppDiagnostics(
@@ -123,10 +123,10 @@ data class PlayerDiagnostics(
 ) {
     fun hasData(): Boolean =
         video?.hasData() == true ||
-                audio?.hasData() == true ||
-                color?.hasData() == true ||
-                hdr?.hasData() == true ||
-                performance?.hasData() == true ||
-                buffer?.hasData() == true ||
-                app?.hasData() == true
+            audio?.hasData() == true ||
+            color?.hasData() == true ||
+            hdr?.hasData() == true ||
+            performance?.hasData() == true ||
+            buffer?.hasData() == true ||
+            app?.hasData() == true
 }

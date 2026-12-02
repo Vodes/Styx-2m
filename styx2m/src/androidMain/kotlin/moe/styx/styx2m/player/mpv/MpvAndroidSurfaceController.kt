@@ -207,15 +207,15 @@ internal class MpvAndroidSurfaceController(
         val targetVideoGen = if (realVideo != null) videoGeneration else 0L
 
         val desiredPlane = dualSurfaceEnabled &&
-                (targetRenderer == "mediacodec" || (targetRenderer == null && isPlaneActive()))
+            (targetRenderer == "mediacodec" || (targetRenderer == null && isPlaneActive()))
         val osdSurface = if (desiredPlane && realVideo != null) pendingOsdSurface?.takeIf { it.isValid } else null
         val targetOsdGen = if (osdSurface != null) osdGeneration else 0L
 
         val needsAttach = targetRenderer != null ||
-                videoSurface !== attachedVideoSurface ||
-                osdSurface !== attachedOsdSurface ||
-                targetVideoGen != attachedVideoGeneration ||
-                targetOsdGen != attachedOsdGeneration
+            videoSurface !== attachedVideoSurface ||
+            osdSurface !== attachedOsdSurface ||
+            targetVideoGen != attachedVideoGeneration ||
+            targetOsdGen != attachedOsdGeneration
 
         if (!needsAttach) return
 
@@ -263,6 +263,7 @@ internal class MpvAndroidSurfaceController(
         if (containerWidth <= 0 || containerHeight <= 0) return null
         return when (aspectMode) {
             VideoAspectMode.STRETCH -> VideoRectPolicy.Size(containerWidth, containerHeight)
+
             VideoAspectMode.FILL -> VideoRectPolicy.sizeFor(
                 containerWidth = containerWidth,
                 containerHeight = containerHeight,
