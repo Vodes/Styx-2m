@@ -4,7 +4,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.Lifecycle
 import io.github.hristogochev.vortex.screen.ScreenTransition
-import kotlinx.coroutines.flow.combine
 import moe.styx.common.compose.extensions.findNext
 import moe.styx.common.compose.extensions.findPrevious
 import moe.styx.common.compose.extensions.joinAndSyncProgress
@@ -12,12 +11,12 @@ import moe.styx.common.compose.lifecycle.ObserveLifecycleEvents
 import moe.styx.common.compose.navigation.Screen
 import moe.styx.common.compose.navigation.ScreenKey
 import moe.styx.common.compose.navigation.rememberNavigatorScreenModel
-import moe.styx.common.compose.threads.Heartbeats
+import moe.styx.common.compose.threads.StyxGateway
 import moe.styx.common.compose.utils.LocalGlobalNavigator
 import moe.styx.common.compose.utils.LocalIsTv
 import moe.styx.common.compose.viewmodels.ListPosViewModel
 import moe.styx.common.compose.viewmodels.MainDataViewModel
-import moe.styx.common.data.MediaActivity
+import moe.styx.common.data.gateway.GatewayActivity
 import moe.styx.common.extension.eqI
 import moe.styx.common.extension.toBoolean
 import moe.styx.styx2m.misc.KeepScreenOn
@@ -86,19 +85,16 @@ class PlayerView(
                     tvEpisodeListPosModel.restoreFocus = true
                 }
                 mediaPlayer.releasePlayer()
-                Heartbeats.mediaActivity = null
+                StyxGateway.updateActivity(null)
                 updateWatchedForID(activeEntryId, mediaPlayer.progress.value, mediaPlayer.playbackPercent)
                 sm.updateData(true).joinAndSyncProgress(activeEntryId, sm)
             }
         }
 
-        LaunchedEffect(mediaPlayer, currentEntry) {
-            if (currentEntry == null) return@LaunchedEffect
-            combine(mediaPlayer.progress, mediaPlayer.playbackStatus) { progress, status ->
-                MediaActivity(currentEntry.GUID, progress, status == PlaybackStatus.Playing)
-            }.collect { activity ->
-                Heartbeats.mediaActivity = activity
-            }
+        LaunchedEffect(currentEntry?.GUID, playbackStatus) {
+            val entry = currentEntry ?: return@LaunchedEffect
+            if (playbackStatus.isLoading || playbackStatus is PlaybackStatus.Idle) return@LaunchedEffect
+            StyxGateway.updateActivity(GatewayActivity(entry.GUID, playbackStatus is PlaybackStatus.Playing))
         }
 
         val sessionSubtitle = remember(mediaStorage.media, currentEntry) {

@@ -20,12 +20,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
-import moe.styx.common.compose.components.misc.ResolvedActiveUser
+import moe.styx.common.compose.components.misc.ResolvedPresenceEntry
 import moe.styx.common.compose.components.misc.TvSelectableSurface
 import moe.styx.common.compose.components.misc.deviceTypeIcon
 import moe.styx.common.compose.components.misc.resolveWith
 import moe.styx.common.compose.extensions.requestFocusSafely
-import moe.styx.common.compose.threads.Heartbeats
+import moe.styx.common.compose.threads.StyxGateway
 import moe.styx.common.compose.viewmodels.MainDataViewModel
 import moe.styx.common.data.Media
 import moe.styx.common.extension.toBoolean
@@ -38,9 +38,9 @@ internal fun TvOnlineUsersDialog(
     onOpenMedia: (Media) -> Unit
 ) {
     val storage by sm.storageFlow.collectAsState()
-    val activeUsers by Heartbeats.currentUserState.collectAsState()
-    val resolvedUsers = remember(activeUsers, storage.revision) {
-        activeUsers.resolveWith(storage)
+    val onlineDevices by StyxGateway.onlineDevices.collectAsState()
+    val resolvedUsers = remember(onlineDevices, storage.revision) {
+        onlineDevices.resolveWith(storage)
     }
     val firstRowRequester = remember { FocusRequester() }
 
@@ -72,7 +72,7 @@ internal fun TvOnlineUsersDialog(
             ) {
                 itemsIndexed(
                     resolvedUsers,
-                    key = { index, item -> "${item.activeUser.user.GUID}-$index" },
+                    key = { _, item -> item.presence.deviceId },
                     contentType = { _, _ -> "online-user" }
                 ) { index, resolved ->
                     TvOnlineUserRow(
@@ -90,14 +90,15 @@ internal fun TvOnlineUsersDialog(
 
 @Composable
 private fun TvOnlineUserRow(
-    resolved: ResolvedActiveUser,
+    resolved: ResolvedPresenceEntry,
     focusRequester: FocusRequester?,
     onClick: () -> Unit
 ) {
-    val user = resolved.activeUser
-    val activity = user.mediaActivity
+    val presence = resolved.presence
+    val activity = presence.activity
     val media = resolved.media
     val entry = resolved.entry
+    val displayName = resolved.displayName
     var isFocused by remember { mutableStateOf(false) }
 
     TvSelectableSurface(
@@ -116,8 +117,8 @@ private fun TvOnlineUserRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Icon(
-                imageVector = deviceTypeIcon(user.deviceType),
-                contentDescription = user.deviceType.ifBlank { "Device" },
+                imageVector = deviceTypeIcon(presence.deviceType),
+                contentDescription = presence.deviceType.ifBlank { "Device" },
                 modifier = Modifier.size(22.dp)
             )
             Column(
@@ -125,7 +126,7 @@ private fun TvOnlineUserRow(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
-                    text = user.user.name,
+                    text = displayName,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,

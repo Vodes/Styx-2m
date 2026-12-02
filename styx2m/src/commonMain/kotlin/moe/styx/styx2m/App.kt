@@ -22,8 +22,8 @@ import moe.styx.common.compose.navigation.Navigator
 import moe.styx.common.compose.navigation.StyxCurrentScreenPredictiveBack
 import moe.styx.common.compose.settings
 import moe.styx.common.compose.threads.DownloadQueue
-import moe.styx.common.compose.threads.Heartbeats
 import moe.styx.common.compose.threads.RequestQueue
+import moe.styx.common.compose.threads.StyxGateway
 import moe.styx.common.compose.utils.*
 import moe.styx.common.util.Log
 import moe.styx.styx2m.misc.appContentWindowInsetsPadding
@@ -88,13 +88,13 @@ internal fun App() = AppTheme {
 fun InitLifeCycleListener() {
     ObserveLifecycleEvents { event ->
         Log.d { "Lifecycle Event: $event" }
-        Heartbeats.onLifecycleEvent(event)
+        StyxGateway.onLifecycleEvent(event)
         RequestQueue.onLifecycleEvent(event)
         DownloadQueue.onLifecycleEvent(event)
     }
     DisposableEffect(Unit) {
         onDispose {
-            Heartbeats.onLifecycleEvent(Lifecycle.Event.ON_STOP)
+            StyxGateway.onLifecycleEvent(Lifecycle.Event.ON_STOP)
             RequestQueue.onLifecycleEvent(Lifecycle.Event.ON_STOP)
         }
     }

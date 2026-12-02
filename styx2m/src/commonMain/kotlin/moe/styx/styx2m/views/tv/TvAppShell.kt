@@ -38,6 +38,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import moe.styx.common.compose.components.misc.distinctUserCount
 import moe.styx.common.compose.extensions.requestFocusSafely
 import moe.styx.common.compose.extensions.tvClickable
 import moe.styx.common.compose.extensions.tvFocusGroup
@@ -48,7 +49,7 @@ import moe.styx.common.compose.navigation.ScreenModel
 import moe.styx.common.compose.navigation.Tab
 import moe.styx.common.compose.navigation.rememberNavigatorScreenModel
 import moe.styx.common.compose.navigation.screenModelScope
-import moe.styx.common.compose.threads.Heartbeats
+import moe.styx.common.compose.threads.StyxGateway
 import moe.styx.common.compose.utils.LocalGlobalNavigator
 import moe.styx.common.compose.utils.LocalToaster
 import moe.styx.common.compose.utils.ServerStatus
@@ -479,8 +480,8 @@ private fun TvOnlineRailItem(
     onClick: () -> Unit
 ) {
     val onlineCountFlow = remember {
-        Heartbeats.currentUserState
-            .map { users -> users.distinctBy { it.user.GUID }.size }
+        StyxGateway.onlineDevices
+            .map { users -> users.distinctUserCount() }
             .distinctUntilChanged()
     }
     val onlineCount by onlineCountFlow.collectAsState(0)
