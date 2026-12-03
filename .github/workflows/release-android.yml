@@ -32,9 +32,14 @@ jobs:
       - name: "Resolve Android SDK cache key"
         id: android_sdk_key
         run: |
-          compile_sdk=$(sed -nE 's/^[[:space:]]*compileSdk[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' styx2m/build.gradle.kts | head -n1)
+          compile_sdk_major=$(sed -nE 's/^[[:space:]]*version[[:space:]]*=[[:space:]]*release\(([0-9]+)\).*/\1/p' styx2m/build.gradle.kts | head -n1)
+          compile_sdk_minor=$(sed -nE 's/^[[:space:]]*minorApiLevel[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' styx2m/build.gradle.kts | head -n1)
+          if [ -z "$compile_sdk_major" ]; then
+            compile_sdk_major=$(sed -nE 's/^[[:space:]]*compileSdk[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' styx2m/build.gradle.kts | head -n1)
+          fi
+          compile_sdk="${compile_sdk_major:-unknown}${compile_sdk_minor:+.${compile_sdk_minor}}"
           agp_version=$(sed -nE 's/^[[:space:]]*agp[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' gradle/libs.versions.toml | head -n1)
-          echo "key=android-sdk-${RUNNER_OS}-${RUNNER_ARCH}-sdk${compile_sdk:-unknown}-agp${agp_version:-unknown}" >> "$GITHUB_OUTPUT"
+          echo "key=android-sdk-${RUNNER_OS}-${RUNNER_ARCH}-sdk${compile_sdk}-agp${agp_version:-unknown}" >> "$GITHUB_OUTPUT"
       - name: "Cache Android SDK"
         uses: actions/cache@v6
         with:

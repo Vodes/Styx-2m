@@ -74,11 +74,10 @@ kotlin {
             }
         }
         commonMain.dependencies {
-            implementation(compose.runtime)
-            implementation(compose.material3)
-            implementation(compose.materialIconsExtended)
-            implementation(compose.components.resources)
-            implementation(libs.moko.permissions)
+            implementation(libs.compose.runtime)
+            implementation(libs.compose.material3)
+            implementation(libs.compose.material.icons.extended)
+            implementation(libs.compose.components.resources)
             implementation(libs.styx.common.compose)
         }
 
@@ -106,7 +105,11 @@ val resolvedAppName = if (isDevBuild) "Styx2m-Dev" else "Styx2m"
 
 android {
     namespace = "moe.styx.styx2m"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         minSdk = 28
