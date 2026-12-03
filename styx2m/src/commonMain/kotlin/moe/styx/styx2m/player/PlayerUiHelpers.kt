@@ -109,6 +109,8 @@ data class PlayerClockState(
     val finishClock: String
 )
 
+private class ClockStateCache(var value: PlayerClockState = EmptyPlayerClockState)
+
 @Composable
 fun rememberPlayerClock(
     active: Boolean,
@@ -116,14 +118,16 @@ fun rememberPlayerClock(
     durationSeconds: Long
 ): PlayerClockState {
     var clockTick by remember { mutableIntStateOf(0) }
+    val lastState = remember { ClockStateCache() }
     LaunchedEffect(active) {
-        while (active) {
-            clockTick += 1
+        if (!active) return@LaunchedEffect
+        while (true) {
             delay(15_000L)
+            clockTick += 1
         }
     }
     if (!active) {
-        return EmptyPlayerClockState
+        return lastState.value
     }
     val remainingBucket = remainingSeconds / 15L
     val hasDuration = durationSeconds > 0L
@@ -131,7 +135,9 @@ fun rememberPlayerClock(
     val finishClock = remember(clockTick, remainingBucket, hasDuration) {
         if (hasDuration) currentClockTimeString(remainingSeconds) else ""
     }
-    return PlayerClockState(currentClock = currentClock, finishClock = finishClock)
+    return PlayerClockState(currentClock = currentClock, finishClock = finishClock).also {
+        lastState.value = it
+    }
 }
 
 private val EmptyPlayerClockState = PlayerClockState(currentClock = "", finishClock = "")

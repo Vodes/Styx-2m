@@ -39,13 +39,17 @@ internal fun TvOnlineUsersDialog(
 ) {
     val storage by sm.storageFlow.collectAsState()
     val onlineDevices by StyxGateway.onlineDevices.collectAsState()
-    val resolvedUsers = remember(onlineDevices, storage.revision) {
+    val isLoading = storage.revision == 0L && storage.mediaList.isEmpty()
+    val resolvedUsers = remember(onlineDevices, storage) {
         onlineDevices.resolveWith(storage)
+    }
+    val firstFocusableIndex = remember(resolvedUsers) {
+        resolvedUsers.indexOfFirst { it.media != null }
     }
     val firstRowRequester = remember { FocusRequester() }
 
-    LaunchedEffect(resolvedUsers.isNotEmpty()) {
-        if (resolvedUsers.isNotEmpty()) {
+    LaunchedEffect(firstFocusableIndex) {
+        if (firstFocusableIndex >= 0) {
             delay(48)
             firstRowRequester.requestFocusSafely()
         }
@@ -77,7 +81,8 @@ internal fun TvOnlineUsersDialog(
                 ) { index, resolved ->
                     TvOnlineUserRow(
                         resolved = resolved,
-                        focusRequester = if (index == 0) firstRowRequester else null,
+                        isLoading = isLoading,
+                        focusRequester = if (index == firstFocusableIndex) firstRowRequester else null,
                         onClick = {
                             resolved.media?.let(onOpenMedia)
                         }
@@ -91,9 +96,11 @@ internal fun TvOnlineUsersDialog(
 @Composable
 private fun TvOnlineUserRow(
     resolved: ResolvedPresenceEntry,
+    isLoading: Boolean,
     focusRequester: FocusRequester?,
     onClick: () -> Unit
 ) {
+    val colors = MaterialTheme.colorScheme
     val presence = resolved.presence
     val activity = presence.activity
     val media = resolved.media
@@ -141,20 +148,23 @@ private fun TvOnlineUserRow(
                             imageVector = if (activity.playing) Icons.Default.PlayArrow else Icons.Default.Pause,
                             contentDescription = if (activity.playing) "Playing" else "Paused",
                             modifier = Modifier.size(14.dp),
-                            tint = if (isFocused) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary
+                            tint = if (isFocused) colors.onPrimaryContainer else colors.primary
                         )
-                        val watchingText = if (media != null && entry != null) {
-                            if (media.isSeries.toBoolean()) "${media.name} · Ep ${entry.entryNumber}" else media.name
-                        } else {
-                            "Watching something"
+                        val watchingText = when {
+                            media != null && entry != null ->
+                                if (media.isSeries.toBoolean()) "${media.name} · Ep ${entry.entryNumber}" else media.name
+
+                            isLoading -> "Loading..."
+
+                            else -> "Watching something"
                         }
                         Text(
                             text = watchingText,
                             style = MaterialTheme.typography.bodySmall,
                             color = if (isFocused) {
-                                MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                colors.onPrimaryContainer.copy(alpha = 0.85f)
                             } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
+                                colors.onSurfaceVariant
                             },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -164,7 +174,7 @@ private fun TvOnlineUserRow(
                     Text(
                         text = "Browsing",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = colors.onSurfaceVariant.copy(alpha = 0.65f)
                     )
                 }
             }
@@ -172,16 +182,16 @@ private fun TvOnlineUserRow(
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = if (isFocused) {
-                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.16f)
+                        colors.onPrimaryContainer.copy(alpha = 0.16f)
                     } else {
-                        MaterialTheme.colorScheme.tertiaryContainer
+                        colors.primary.copy(alpha = 0.14f)
                     }
                 ) {
                     Text(
                         text = "Open",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (isFocused) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onTertiaryContainer,
+                        color = if (isFocused) colors.onPrimaryContainer else colors.primary,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }

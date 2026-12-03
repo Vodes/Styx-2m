@@ -127,7 +127,7 @@ class MainOverview : Screen {
                             }
                         }
                     }
-                    OnlineUsersIcon { nav.pushMediaView(it) }
+                    OnlineUsersIcon(sm) { nav.pushMediaView(it) }
                     if (!useRail)
                         IconButtonWithTooltip(Icons.Filled.Settings, "Settings") {
                             nav.push(
