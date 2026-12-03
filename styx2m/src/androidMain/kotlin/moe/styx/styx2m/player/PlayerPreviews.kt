@@ -72,6 +72,12 @@ private val PreviewDiagnostics = PlayerDiagnostics(
         avSync = "0ms",
         droppedFrames = "0"
     ),
+    render = RenderDiagnostics(
+        surface = "1920x1080",
+        display = "3840x2160",
+        deband = "Auto · On (2×)",
+        shader = "ArtCNN C4F16 (3.4ms)"
+    ),
     buffer = BufferDiagnostics(
         duration = "12.4s",
         cacheUsed = "48.2 MB",
@@ -330,16 +336,25 @@ fun PlaybackSettingsSheetPreview() {
                     supportsPlaybackSpeed = true,
                     supportsAspectMode = true,
                     supportsSubtitleDelay = true,
-                    supportsDiagnostics = true
+                    supportsDiagnostics = true,
+                    supportsDeband = true,
+                    supportsShaders = true
                 ),
                 performanceOverlayEnabled = true,
                 playbackSpeed = 1.25f,
                 aspectMode = VideoAspectMode.FIT,
                 subtitleDelayMs = 200L,
+                processingState = VideoProcessingState(
+                    debandMode = DebandMode.AUTO,
+                    shaderPreset = ShaderPreset.ARTCNN_C4F16,
+                    effectiveBitDepth = 8
+                ),
                 onPerformanceOverlayChange = {},
                 onPlaybackSpeedChange = {},
                 onAspectModeChange = {},
                 onSubtitleDelayChange = {},
+                onDebandModeChange = {},
+                onShaderPresetChange = {},
                 onDismiss = {}
             )
         }
@@ -439,16 +454,25 @@ fun TvSettingsOverlayPreview() {
                     supportsPlaybackSpeed = true,
                     supportsAspectMode = true,
                     supportsSubtitleDelay = true,
-                    supportsDiagnostics = true
+                    supportsDiagnostics = true,
+                    supportsDeband = true,
+                    supportsShaders = true
                 ),
                 performanceOverlayEnabled = true,
                 playbackSpeed = 1.25f,
                 aspectMode = VideoAspectMode.FIT,
                 subtitleDelayMs = 100L,
+                processingState = VideoProcessingState(
+                    debandMode = DebandMode.AUTO,
+                    shaderPreset = ShaderPreset.ARTCNN_C4F16,
+                    effectiveBitDepth = 8
+                ),
                 onPerformanceOverlayChange = {},
                 onPlaybackSpeedChange = {},
                 onAspectModeChange = {},
                 onSubtitleDelayChange = {},
+                onDebandModeChange = {},
+                onShaderPresetChange = {},
                 onDismiss = {}
             )
         }

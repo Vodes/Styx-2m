@@ -1,6 +1,7 @@
 package moe.styx.styx2m.player
 
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 internal const val DIAGNOSTICS_POLL_MS = 1_500L
@@ -26,6 +27,11 @@ internal fun formatBitrate(bps: Double): String {
         "${formatFixed(bps / 1_000.0, 0)} kbps"
     }
 }
+
+internal fun formatDisplayFps(fps: Double): String =
+    if (abs(fps - fps.roundToInt()) < 0.05) "${fps.roundToInt()}" else formatFixed(fps, 2)
+
+internal fun Pair<Int, Int>.toDimensionString(): String = "${first}x$second"
 
 enum class VideoAspectMode(val label: String) {
     FIT("Fit"),
@@ -112,12 +118,25 @@ data class AppDiagnostics(
         !player.isNullOrBlank() || !source.isNullOrBlank() || !memory.isNullOrBlank()
 }
 
+data class RenderDiagnostics(
+    val surface: String? = null,
+    val videoOutput: String? = null,
+    val display: String? = null,
+    val deband: String? = null,
+    val shader: String? = null
+) {
+    fun hasData(): Boolean =
+        !surface.isNullOrBlank() || !videoOutput.isNullOrBlank() || !display.isNullOrBlank() ||
+            !deband.isNullOrBlank() || !shader.isNullOrBlank()
+}
+
 data class PlayerDiagnostics(
     val video: VideoDiagnostics? = null,
     val audio: AudioDiagnostics? = null,
     val color: ColorDiagnostics? = null,
     val hdr: HdrDiagnostics? = null,
     val performance: PerformanceDiagnostics? = null,
+    val render: RenderDiagnostics? = null,
     val buffer: BufferDiagnostics? = null,
     val app: AppDiagnostics? = null
 ) {
@@ -127,6 +146,7 @@ data class PlayerDiagnostics(
             color?.hasData() == true ||
             hdr?.hasData() == true ||
             performance?.hasData() == true ||
+            render?.hasData() == true ||
             buffer?.hasData() == true ||
             app?.hasData() == true
 }

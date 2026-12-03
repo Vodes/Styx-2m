@@ -110,7 +110,9 @@ internal fun MpvPlayerConfig.applyMpvInitialOptions(
     setOption("vo", if (config.usesMediaCodecVo) "mediacodec,gpu" else initialGlVo)
     if (useCheapGlTier) {
         GpuVoPolicy.CHEAP_RENDER_OPTIONS.forEach { (option, value) ->
-            setOption(option, value)
+            if (option != "tone-mapping") {
+                setOption(option, value)
+            }
         }
     }
 
@@ -149,7 +151,7 @@ internal fun MpvPlayerConfig.applyMpvInitialOptions(
     setOption("sub-font-provider", "none")
     setOption("hwdec", config.baseHwdec)
     setOption("hwdec-codecs", "h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1")
-    setOption("deband", if (pref.deband) "yes" else "no")
+    setOption("deband", "no")
     setOption("deband-iterations", pref.debandIterations)
     setOption("dither-depth", if (pref.dither10bit) "10" else "8")
     setOption("slang", pref.getSlangArg(config.mediaPreferences))
@@ -177,6 +179,11 @@ internal fun MpvPlayer.observeMpvProperties(config: MpvSessionConfig) {
         add("demuxer-cache-time" to PropertyFormat.Int64)
         add("metadata/by-key/title" to PropertyFormat.String)
         add("container-fps" to PropertyFormat.Double)
+        add("video-params/pixelformat" to PropertyFormat.String)
+        add("video-params/hw-pixelformat" to PropertyFormat.String)
+        add("video-params/gamma" to PropertyFormat.String)
+        add("video-params/colormatrix" to PropertyFormat.String)
+        add("video-params/primaries" to PropertyFormat.String)
         if (config.usesMediaCodecVo || config.baseHwdec != "no") {
             add("hwdec-current" to PropertyFormat.String)
         }

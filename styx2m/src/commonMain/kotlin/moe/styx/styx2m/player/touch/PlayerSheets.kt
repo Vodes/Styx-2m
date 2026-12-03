@@ -7,7 +7,9 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -299,10 +301,13 @@ fun PlaybackSettingsModalSheet(
     playbackSpeed: Float,
     aspectMode: VideoAspectMode,
     subtitleDelayMs: Long,
+    processingState: VideoProcessingState,
     onPerformanceOverlayChange: (Boolean) -> Unit,
     onPlaybackSpeedChange: (Float) -> Unit,
     onAspectModeChange: (VideoAspectMode) -> Unit,
     onSubtitleDelayChange: (Long) -> Unit,
+    onDebandModeChange: (DebandMode) -> Unit,
+    onShaderPresetChange: (ShaderPreset) -> Unit,
     onDismiss: () -> Unit
 ) {
     StyxPlayerModalSheet(maxWidth = 520.dp, onDismiss = onDismiss) {
@@ -312,10 +317,13 @@ fun PlaybackSettingsModalSheet(
             playbackSpeed = playbackSpeed,
             aspectMode = aspectMode,
             subtitleDelayMs = subtitleDelayMs,
+            processingState = processingState,
             onPerformanceOverlayChange = onPerformanceOverlayChange,
             onPlaybackSpeedChange = onPlaybackSpeedChange,
             onAspectModeChange = onAspectModeChange,
             onSubtitleDelayChange = onSubtitleDelayChange,
+            onDebandModeChange = onDebandModeChange,
+            onShaderPresetChange = onShaderPresetChange,
             onDismiss = onDismiss
         )
     }
@@ -328,13 +336,22 @@ fun PlaybackSettingsSheetContent(
     playbackSpeed: Float,
     aspectMode: VideoAspectMode,
     subtitleDelayMs: Long,
+    processingState: VideoProcessingState,
     onPerformanceOverlayChange: (Boolean) -> Unit,
     onPlaybackSpeedChange: (Float) -> Unit,
     onAspectModeChange: (VideoAspectMode) -> Unit,
     onSubtitleDelayChange: (Long) -> Unit,
+    onDebandModeChange: (DebandMode) -> Unit,
+    onShaderPresetChange: (ShaderPreset) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var showShaderPicker by remember { mutableStateOf(false) }
+
+    PlayerBackHandler(enabled = showShaderPicker) {
+        showShaderPicker = false
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -342,11 +359,39 @@ fun PlaybackSettingsSheetContent(
             .padding(bottom = 10.dp)
     ) {
         SheetHeader(
-            icon = Icons.Default.Tune,
-            title = "Playback Settings",
+            icon = if (showShaderPicker) Icons.Default.AutoFixHigh else Icons.Default.Tune,
+            title = if (showShaderPicker) "Upscaling Shader" else "Playback Settings",
+            onBack = if (showShaderPicker) {
+                { showShaderPicker = false }
+            } else {
+                null
+            },
             onDismiss = onDismiss
         )
         HorizontalDivider(color = darkScheme.outlineVariant.copy(alpha = 0.35f))
+
+        if (showShaderPicker) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 120.dp, max = 300.dp)
+                    .padding(vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                items(ShaderPreset.entries, key = { it.id }) { preset ->
+                    TrackSheetRow(
+                        title = preset.label,
+                        subtitle = preset.description,
+                        selected = processingState.shaderPreset == preset,
+                        onClick = {
+                            onShaderPresetChange(preset)
+                            showShaderPicker = false
+                        }
+                    )
+                }
+            }
+            return
+        }
 
         Column(
             modifier = Modifier
@@ -483,6 +528,75 @@ fun PlaybackSettingsSheetContent(
                     }
                 }
             }
+
+            if (capabilities.supportsDeband) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        SettingRowTitle(icon = Icons.Default.Gradient, title = "Deband")
+                        val statusHint = formatDebandHint(processingState)
+                        if (statusHint != null) {
+                            Text(
+                                text = statusHint,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (processingState.debandActive) darkScheme.primary else darkScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        DebandMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = processingState.debandMode == mode,
+                                onClick = { onDebandModeChange(mode) },
+                                label = { Text(mode.label, style = MaterialTheme.typography.labelMedium) },
+                                colors = styxFilterChipColors()
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (capabilities.supportsShaders) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(AppShapes.medium)
+                        .clickable { showShaderPicker = true }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SettingRowTitle(icon = Icons.Default.AutoFixHigh, title = "Shader")
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = processingState.formatShaderValue(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (processingState.shaderActive) darkScheme.primary else darkScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = darkScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            if (processingState.isDolbyVision && (capabilities.supportsDeband || capabilities.supportsShaders)) {
+                Text(
+                    text = DOLBY_VISION_BYPASS_NOTICE,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = darkScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
@@ -601,21 +715,36 @@ private fun CompactSheetDragHandle() {
 private fun SheetHeader(
     icon: ImageVector,
     title: String,
+    onBack: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 6.dp),
+            .padding(start = if (onBack != null) 6.dp else 14.dp, end = 6.dp, top = 4.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = darkScheme.primary,
-            modifier = Modifier.size(19.dp)
-        )
+        if (onBack != null) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.size(34.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    tint = darkScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        } else {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = darkScheme.primary,
+                modifier = Modifier.size(19.dp)
+            )
+        }
         Text(
             text = title,
             modifier = Modifier.weight(1f),
@@ -635,6 +764,14 @@ private fun SheetHeader(
             )
         }
     }
+}
+
+private fun formatDebandHint(state: VideoProcessingState): String? = when {
+    state.isDolbyVision && state.debandMode != DebandMode.OFF -> "Skipped (DV)"
+    state.debandMode != DebandMode.AUTO -> null
+    state.debandActive -> "Active (8-bit)"
+    state.effectiveBitDepth != null -> "Off (${state.effectiveBitDepth}-bit)"
+    else -> "Off (no MediaInfo)"
 }
 
 @Composable

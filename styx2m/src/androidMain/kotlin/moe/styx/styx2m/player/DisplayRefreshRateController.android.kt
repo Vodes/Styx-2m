@@ -56,6 +56,10 @@ internal class DisplayRefreshRateController(
     var currentDisplayRefreshRate: Float = readCurrentDisplayRefreshRate()
         private set
 
+    @Volatile
+    var currentDisplayPhysicalSize: Pair<Int, Int>? = readCurrentDisplayPhysicalSize()
+        private set
+
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = Unit
         override fun onDisplayRemoved(displayId: Int) = Unit
@@ -63,6 +67,7 @@ internal class DisplayRefreshRateController(
             if (released) return
             val targetDisplayId = resolveDisplay()?.displayId ?: Display.DEFAULT_DISPLAY
             if (displayId != targetDisplayId) return
+            currentDisplayPhysicalSize = readCurrentDisplayPhysicalSize()
             val updatedRate = readCurrentDisplayRefreshRate()
             if (updatedRate > 0f && abs(updatedRate - currentDisplayRefreshRate) > 0.05f) {
                 currentDisplayRefreshRate = updatedRate
@@ -241,6 +246,10 @@ internal class DisplayRefreshRateController(
     }
 
     private fun readCurrentDisplayRefreshRate(): Float = resolveDisplay()?.mode?.refreshRate?.takeIf { it > 0f } ?: 0f
+
+    private fun readCurrentDisplayPhysicalSize(): Pair<Int, Int>? = resolveDisplay()?.mode?.let { mode ->
+        if (mode.physicalWidth > 0 && mode.physicalHeight > 0) mode.physicalWidth to mode.physicalHeight else null
+    }
 
     companion object {
         const val MATCH_REFRESH_RATE_KEY = "match-refresh-rate"

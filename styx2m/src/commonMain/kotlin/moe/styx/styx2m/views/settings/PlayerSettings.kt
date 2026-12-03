@@ -1,21 +1,39 @@
 package moe.styx.styx2m.views.settings
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.russhwolf.settings.get
 import com.russhwolf.settings.set
 import moe.styx.common.Platform
+import moe.styx.common.compose.components.AppShapes
 import moe.styx.common.compose.components.misc.Toggles
 import moe.styx.common.compose.components.misc.Toggles.settingsContainer
 import moe.styx.common.compose.settings
 import moe.styx.common.compose.utils.*
+import moe.styx.styx2m.player.DebandMode
+import moe.styx.styx2m.player.ShaderPreset
+
+private val debandDescription = """
+        Removes color banding on GPU output (switches off mediacodec plane while active; bypassed on Dolby Vision).
+        Auto enables deband for 8-bit video (defaulting to off if MediaInfo is unavailable).
+""".trimIndent()
+
+private val shaderDescription = """
+        GLSL upscaling shader for MPV (switches to GL output while active; bypassed on Dolby Vision).
+        ArtCNN activates when upscaling >1.3×; NVScaler auto-skips HDR.
+""".trimIndent()
 
 private val hwDecoding = """
         Use your GPU to decode the video. Both faster and more efficient.
@@ -80,17 +98,31 @@ fun MpvSettings() {
         if (Platform.current == Platform.ANDROID) {
             Column(Modifier.settingsContainer()) {
                 Text("Performance / Quality", Modifier.padding(10.dp, 7.dp), style = MaterialTheme.typography.titleLarge)
-                Toggles.ContainerSwitch(
+                var debandMode by remember { mutableStateOf(DebandMode.readCurrent()) }
+                Toggles.ContainerRadioSelect(
                     "Deband",
-                    MpvDesc.deband,
-                    value = preferences.deband,
-                ) { preferences = preferences.copy(deband = it).save() }
+                    debandDescription,
+                    value = debandMode.label,
+                    choices = DebandMode.entries.map(DebandMode::label),
+                ) { chosen ->
+                    debandMode = DebandMode.fromLabel(chosen)
+                    DebandMode.save(debandMode)
+                }
                 Toggles.ContainerRadioSelect(
                     "Deband Iterations",
                     "Higher = better (& slower)",
                     value = preferences.debandIterations,
                     choices = debandIterationsChoices,
                 ) { preferences = preferences.copy(debandIterations = it).save() }
+
+                var shaderPreset by remember { mutableStateOf(ShaderPreset.readCurrent()) }
+                ShaderPresetSetting(
+                    value = shaderPreset,
+                    onValueChange = { chosen ->
+                        shaderPreset = chosen
+                        ShaderPreset.save(chosen)
+                    }
+                )
 
                 Toggles.ContainerRadioSelect(
                     "Profile",
@@ -159,5 +191,107 @@ fun MpvSettings() {
                 Spacer(Modifier.height(3.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun ShaderPresetSetting(
+    value: ShaderPreset,
+    onValueChange: (ShaderPreset) -> Unit
+) {
+    if (LocalIsTv.current) {
+        Toggles.ContainerRadioSelect(
+            "Upscaling Shader",
+            shaderDescription,
+            value = value.label,
+            choices = ShaderPreset.entries.map(ShaderPreset::label),
+        ) { chosen -> onValueChange(ShaderPreset.fromLabel(chosen)) }
+        return
+    }
+
+    var showDialog by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(8.dp, 4.dp)
+            .clip(AppShapes.large)
+            .clickable { showDialog = true },
+        shape = AppShapes.large,
+        color = colors.surfaceColorAtElevation(6.dp),
+        shadowElevation = 2.dp,
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.42f))
+    ) {
+        Row(
+            modifier = Modifier.padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Upscaling Shader", style = MaterialTheme.typography.bodyLarge)
+                Text(shaderDescription, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall)
+                Text(
+                    value.label,
+                    Modifier.padding(top = 6.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.primary
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = colors.onSurfaceVariant
+            )
+        }
+    }
+
+    if (showDialog) {
+        AlertDialog(
+            onDismissRequest = { showDialog = false },
+            title = { Text("Upscaling Shader") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    ShaderPreset.entries.forEach { preset ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(AppShapes.medium)
+                                .clickable {
+                                    onValueChange(preset)
+                                    showDialog = false
+                                }
+                                .padding(horizontal = 4.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            RadioButton(
+                                selected = preset == value,
+                                onClick = {
+                                    onValueChange(preset)
+                                    showDialog = false
+                                }
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(preset.label, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    preset.description,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showDialog = false }) {
+                    Text("Close")
+                }
+            }
+        )
     }
 }

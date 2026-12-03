@@ -5,13 +5,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import io.github.xxfast.kstore.extensions.getOrEmpty
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import moe.styx.common.compose.extensions.joinAndSyncProgress
+import moe.styx.common.compose.files.Storage
 import moe.styx.common.compose.utils.MpvPreferences
 import moe.styx.common.compose.viewmodels.MainDataViewModel
 import moe.styx.common.data.MediaEntry
 import moe.styx.common.data.MediaPreferences
+import moe.styx.common.extension.eqI
 import moe.styx.common.util.Log
 import moe.styx.styx2m.misc.Chapter
 import moe.styx.styx2m.misc.updateWatchedForID
@@ -29,6 +32,12 @@ class MediaPlayer(val initialEntryID: String, val startAt: Long = 0L) : PlayerBa
     val playbackSpeed = MutableStateFlow(1.0f)
     val aspectMode = MutableStateFlow(VideoAspectMode.FIT)
     val subtitleDelayMs = MutableStateFlow(0L)
+    val videoProcessingState = MutableStateFlow(
+        VideoProcessingState(
+            debandMode = DebandMode.readCurrent(),
+            shaderPreset = ShaderPreset.readCurrent()
+        )
+    )
     val seekTick = MutableStateFlow(0)
     var playbackPercent = 0.0F
     var mainVm: MainDataViewModel? = null
@@ -85,6 +94,18 @@ class MediaPlayer(val initialEntryID: String, val startAt: Long = 0L) : PlayerBa
         backend.setDiagnosticsEnabled(enabled)
     }
 
+    fun setDebandMode(mode: DebandMode) {
+        DebandMode.save(mode)
+        videoProcessingState.value = videoProcessingState.value.copy(debandMode = mode)
+        backend.setDebandMode(mode)
+    }
+
+    fun setShaderPreset(preset: ShaderPreset) {
+        ShaderPreset.save(preset)
+        videoProcessingState.value = videoProcessingState.value.copy(shaderPreset = preset)
+        backend.setShaderPreset(preset)
+    }
+
     fun playEntry(mediaEntry: MediaEntry, scope: CoroutineScope) {
         updateWatchedForID(currentEntry.value, progress.value, playbackPercent)
         if (mainVm != null) {
@@ -118,6 +139,17 @@ class MediaPlayer(val initialEntryID: String, val startAt: Long = 0L) : PlayerBa
         }
 
         LaunchedEffect(curEntryID) {
+            val mediaInfo = runCatching {
+                Storage.stores.mediainfoStore.getOrEmpty().find { it.entryID eqI curEntryID }
+            }.getOrNull()
+            val bitDepthHint = mediaInfo?.videoBitdepth?.takeIf { it > 0 }
+            videoProcessingState.value = videoProcessingState.value.copy(
+                effectiveBitDepth = bitDepthHint,
+                isDolbyVision = false,
+                isHdr = false
+            )
+            backend.setCurrentMediaBitDepthHint(bitDepthHint)
+
             val source = PlaybackSourceResolver.resolve(curEntryID, entryList)
             if (source is PlaybackSource.LocalFile) {
                 delay(1)
@@ -172,6 +204,10 @@ class MediaPlayer(val initialEntryID: String, val startAt: Long = 0L) : PlayerBa
 
     override fun onDiagnostics(diagnostics: PlayerDiagnostics) {
         this.diagnostics.value = diagnostics
+    }
+
+    override fun onVideoProcessingState(state: VideoProcessingState) {
+        this.videoProcessingState.value = state
     }
 
     override fun onError(source: String, message: String, throwable: Throwable?) {

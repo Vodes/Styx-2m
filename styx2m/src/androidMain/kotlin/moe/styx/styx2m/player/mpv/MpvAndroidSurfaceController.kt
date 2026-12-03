@@ -26,7 +26,8 @@ internal class MpvAndroidSurfaceController(
     private val currentPlayer: () -> MpvPlayer?,
     private val isPlaneActive: () -> Boolean,
     private val isPlaneRequested: () -> Boolean,
-    private val onVideoSurfaceChanged: (Surface?) -> Unit = {}
+    private val onVideoSurfaceChanged: (Surface?) -> Unit = {},
+    private val onOsdSurfaceReady: () -> Unit = {}
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -70,6 +71,13 @@ internal class MpvAndroidSurfaceController(
 
     @Volatile
     private var lastAppliedSurfaceSize: String? = null
+
+    val currentSurfaceSize: Pair<Int, Int>?
+        get() = if (lastSurfaceWidth > 0 && lastSurfaceHeight > 0) lastSurfaceWidth to lastSurfaceHeight else null
+
+    fun hasValidRealVideoSurface(): Boolean = pendingVideoSurface?.isValid == true
+
+    fun hasValidOsdSurface(): Boolean = pendingOsdSurface?.isValid == true
 
     @Volatile
     private var videoDisplayWidth = 0
@@ -185,6 +193,7 @@ internal class MpvAndroidSurfaceController(
             if (onPlane) {
                 osdSurfaceView?.visibility = View.VISIBLE
             }
+            videoSurfaceView?.requestLayout()
             surfaceContainer?.requestLayout()
         }
     }
@@ -196,6 +205,7 @@ internal class MpvAndroidSurfaceController(
             if (onPlane) {
                 lastPublishedVideoRect.set(null)
             }
+            videoSurfaceView?.requestLayout()
             surfaceContainer?.requestLayout()
         }
     }
@@ -356,6 +366,7 @@ internal class MpvAndroidSurfaceController(
             pendingOsdSurface = holder.surface.takeIf { it.isValid }
             osdGeneration += 1L
             scheduleSurfaceSync("osdSurfaceCreated")
+            onOsdSurfaceReady()
         }
 
         override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
@@ -364,6 +375,7 @@ internal class MpvAndroidSurfaceController(
 
         override fun surfaceDestroyed(holder: SurfaceHolder) {
             pendingOsdSurface = null
+            if (attachedOsdSurface == null && !isPlaneActive() && !isPlaneRequested()) return
             handoffDestroyedSurface("osdSurfaceDestroyed")
         }
     }

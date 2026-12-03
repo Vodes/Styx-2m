@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Color
 import android.media.MediaMetadataRetriever
 import android.net.Uri
-import android.os.Debug
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.annotation.OptIn
@@ -37,8 +36,6 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.util.*
-import kotlin.math.abs
-import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.Color as ComposeColor
 
 class Media3AndroidBackend(
@@ -71,6 +68,7 @@ class Media3AndroidBackend(
     private var currentAspectMode: VideoAspectMode = VideoAspectMode.FIT
     private var sourceLabel: String = "Stream"
     private var playbackStatus: PlaybackStatus = PlaybackStatus.Idle
+    private var surfaceSize: Pair<Int, Int>? = null
     private val scope = CoroutineScope(Dispatchers.Main.immediate)
     private val trackRefsById = mutableMapOf<Int, TrackRef>()
     private var pendingAudioTrackId: Int? = null
@@ -81,9 +79,14 @@ class Media3AndroidBackend(
             refreshRateController?.attachSurface(holder.surface.takeIf { it.isValid })
         }
 
-        override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+        override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+            if (width > 0 && height > 0) {
+                surfaceSize = width to height
+            }
+        }
 
         override fun surfaceDestroyed(holder: SurfaceHolder) {
+            surfaceSize = null
             refreshRateController?.attachSurface(null)
         }
     }
@@ -238,6 +241,12 @@ class Media3AndroidBackend(
         attachedSurfaceView = surfaceView
         surfaceView.holder.addCallback(surfaceCallback)
         surfaceView.holder.surface?.takeIf { it.isValid }?.let { valid ->
+            val frame = surfaceView.holder.surfaceFrame
+            val w = frame.width().takeIf { it > 0 } ?: surfaceView.width
+            val h = frame.height().takeIf { it > 0 } ?: surfaceView.height
+            if (w > 0 && h > 0) {
+                surfaceSize = w to h
+            }
             refreshRateController?.attachSurface(valid)
         }
     }
@@ -633,15 +642,14 @@ class Media3AndroidBackend(
             )
         }
 
-        val displayFpsVal = refreshRateController?.currentDisplayRefreshRate?.takeIf { it > 0f }?.toDouble()
-        val displayFps = displayFpsVal?.let {
-            if (abs(it - it.roundToInt()) < 0.05) "${it.roundToInt()}" else formatFixed(it, 2)
-        }
+        val displayFps = refreshRateController?.currentDisplayRefreshRate
+            ?.takeIf { it > 0f }
+            ?.toDouble()
+            ?.let(::formatDisplayFps)
         val dropped = counters?.droppedBufferCount?.toString()
 
         val bufferedSec = ((exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L)) / 1000.0
-        val runtime = Runtime.getRuntime()
-        val usedMemMb = ((runtime.totalMemory() - runtime.freeMemory()) + Debug.getNativeHeapAllocatedSize()) / (1024.0 * 1024.0)
+        val usedMemMb = currentProcessMemoryMb()
 
         return PlayerDiagnostics(
             video = VideoDiagnostics(
@@ -663,6 +671,10 @@ class Media3AndroidBackend(
                 displayFps = displayFps,
                 droppedFrames = dropped
             ),
+            render = RenderDiagnostics(
+                surface = surfaceSize?.toDimensionString(),
+                display = refreshRateController?.currentDisplayPhysicalSize?.toDimensionString()
+            ).takeIf { it.hasData() },
             buffer = BufferDiagnostics(
                 duration = "${formatFixed(bufferedSec, 1)}s"
             ),

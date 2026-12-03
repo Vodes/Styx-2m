@@ -48,6 +48,7 @@ internal fun TouchPlayerContent(
     val playbackSpeed by mediaPlayer.playbackSpeed.collectAsState()
     val aspectMode by mediaPlayer.aspectMode.collectAsState()
     val subtitleDelayMs by mediaPlayer.subtitleDelayMs.collectAsState()
+    val processingState by mediaPlayer.videoProcessingState.collectAsState()
 
     val trackGroups = rememberPlayerTrackGroups(trackList)
 
@@ -351,6 +352,7 @@ internal fun TouchPlayerContent(
                 playbackSpeed = playbackSpeed,
                 aspectMode = aspectMode,
                 subtitleDelayMs = subtitleDelayMs,
+                processingState = processingState,
                 onPerformanceOverlayChange = { enabled ->
                     performanceOverlayEnabled = enabled
                     settings[PLAYER_PERFORMANCE_OVERLAY_KEY] = enabled
@@ -358,6 +360,8 @@ internal fun TouchPlayerContent(
                 onPlaybackSpeedChange = { mediaPlayer.setPlaybackSpeed(it) },
                 onAspectModeChange = { mediaPlayer.setAspectMode(it) },
                 onSubtitleDelayChange = { mediaPlayer.setSubtitleDelayMs(it) },
+                onDebandModeChange = { mediaPlayer.setDebandMode(it) },
+                onShaderPresetChange = { mediaPlayer.setShaderPreset(it) },
                 onDismiss = {
                     activeSheet = ActiveTouchSheet.NONE
                     bumpControlsTimer()

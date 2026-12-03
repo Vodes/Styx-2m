@@ -160,6 +160,7 @@ android {
     sourceSets["main"].apply {
         manifest.srcFile("src/androidMain/AndroidManifest.xml")
         res.srcDirs("src/androidMain/res")
+        assets.srcDirs("src/androidMain/assets")
         resources.srcDirs("src/commonMain/resources")
         jniLibs.srcDir(mpvLibcxxDir)
     }

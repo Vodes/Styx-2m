@@ -122,6 +122,21 @@ fun PlayerPerformanceOverlay(
                     )
                 )
             }
+            diagnostics?.render?.takeIf { it.hasData() }?.let { r ->
+                add(
+                    DiagnosticSection(
+                        title = "Render",
+                        icon = Icons.Default.AutoFixHigh,
+                        rows = listOfNotNull(
+                            r.surface?.let { "Surface" to it },
+                            r.videoOutput?.let { "Output" to it },
+                            r.display?.let { "Display" to it },
+                            r.deband?.let { "Deband" to it },
+                            r.shader?.let { "Shader" to it }
+                        )
+                    )
+                )
+            }
             diagnostics?.hdr?.takeIf { it.hasData() }?.let { h ->
                 add(
                     DiagnosticSection(

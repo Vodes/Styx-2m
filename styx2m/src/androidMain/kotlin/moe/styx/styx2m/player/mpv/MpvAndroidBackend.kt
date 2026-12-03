@@ -1,7 +1,6 @@
 package moe.styx.styx2m.player.mpv
 
 import android.content.Context
-import android.os.Debug
 import android.view.Surface
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -34,7 +33,9 @@ class MpvAndroidBackend(
         supportsPlaybackSpeed = true,
         supportsAspectMode = true,
         supportsSubtitleDelay = true,
-        supportsDiagnostics = true
+        supportsDiagnostics = true,
+        supportsDeband = true,
+        supportsShaders = true
     )
 
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -75,10 +76,56 @@ class MpvAndroidBackend(
     private var diagnosticsEnabled = false
 
     @Volatile
+    private var appContext: Context? = null
+
+    @Volatile
     private var dualSurfaceActive = false
     private var diagnosticsJob: Job? = null
     private val diagnosticsPollInFlight = AtomicBoolean(false)
     private val diagnosticsCollector = MpvDiagnosticsCollector()
+
+    private data class VideoTrackMetadata(
+        val codec: String? = null,
+        val codecProfile: String? = null,
+        val pixelFormat: String? = null,
+        val hwPixelFormat: String? = null,
+        val isDolbyVision: Boolean = false,
+        val colorMatrix: String? = null,
+        val colorPrimaries: String? = null,
+        val colorGamma: String? = null
+    ) {
+        val isHdr: Boolean
+            get() = colorMatrix?.contains("bt.2020", ignoreCase = true) == true ||
+                colorPrimaries?.contains("bt.2020", ignoreCase = true) == true ||
+                colorGamma?.contains("pq", ignoreCase = true) == true ||
+                colorGamma?.contains("hlg", ignoreCase = true) == true
+
+        fun effectiveBitDepth(mediaInfoHint: Int?): Int? = resolveEffectiveBitDepth(
+            pixelFormat = pixelFormat,
+            hwPixelFormat = hwPixelFormat,
+            codec = codec,
+            codecProfile = codecProfile,
+            mediaInfoHint = mediaInfoHint
+        )
+    }
+
+    @Volatile
+    private var debandMode: DebandMode = DebandMode.readCurrent()
+
+    @Volatile
+    private var shaderPreset: ShaderPreset = ShaderPreset.readCurrent()
+
+    @Volatile
+    private var mediaInfoBitDepthHint: Int? = null
+
+    @Volatile
+    private var trackMetadata = VideoTrackMetadata()
+
+    @Volatile
+    private var latestProcessingState = VideoProcessingState(debandMode = debandMode, shaderPreset = shaderPreset)
+
+    private var appliedDebandFlag: Boolean? = null
+    private var appliedShaderPath: String? = null
 
     private val surfaceController: MpvAndroidSurfaceController = MpvAndroidSurfaceController(
         operationQueue = operationQueue,
@@ -89,14 +136,27 @@ class MpvAndroidBackend(
         onVideoSurfaceChanged = { surface ->
             latestVideoSurface = surface
             refreshRateController?.attachSurface(surface)
-        }
+        },
+        onOsdSurfaceReady = { videoRouter.onOsdSurfaceReady() }
     )
 
     private val videoRouter: MpvAndroidVideoRouter = MpvAndroidVideoRouter(
         operationQueue = operationQueue,
         surfaceController = surfaceController,
         isDisposing = { disposing },
-        currentPlayer = { player }
+        currentPlayer = { player },
+        onTrackPreloaded = { mpv, track ->
+            trackMetadata = trackMetadata.copy(
+                codec = track?.codec,
+                codecProfile = track?.codecProfile,
+                isDolbyVision = track?.doviProfile != null
+            )
+            syncVideoProcessingLocked(mpv, inPreloadedHook = true)
+        },
+        onVoTransitioned = {
+            diagnosticsCollector.reset()
+            requestImmediateDiagnosticsPoll()
+        }
     )
 
     private val mpvListener = object : MpvPlayer.Listener {
@@ -220,10 +280,27 @@ class MpvAndroidBackend(
                         videoRouter.onHwdecCurrentChanged(change.value)
                     }
 
+                    "video-params/pixelformat" -> updateTrackMetadata("pixelFormatChanged") { copy(pixelFormat = change.value) }
+
+                    "video-params/hw-pixelformat" -> updateTrackMetadata("hwPixelFormatChanged") { copy(hwPixelFormat = change.value) }
+
+                    "video-params/gamma" -> updateTrackMetadata("colorGammaChanged") { copy(colorGamma = change.value) }
+
+                    "video-params/colormatrix" -> updateTrackMetadata("colorMatrixChanged") { copy(colorMatrix = change.value) }
+
+                    "video-params/primaries" -> updateTrackMetadata("colorPrimariesChanged") { copy(colorPrimaries = change.value) }
+
                     else -> Log.d("MPV") { "String property changed - ${change.name}: ${change.value}" }
                 }
 
-                is PropertyChange.None -> Unit
+                is PropertyChange.None -> when (change.name) {
+                    "video-params/pixelformat" -> updateTrackMetadata("pixelFormatCleared") { copy(pixelFormat = null) }
+                    "video-params/hw-pixelformat" -> updateTrackMetadata("hwPixelFormatCleared") { copy(hwPixelFormat = null) }
+                    "video-params/gamma" -> updateTrackMetadata("colorGammaCleared") { copy(colorGamma = null) }
+                    "video-params/colormatrix" -> updateTrackMetadata("colorMatrixCleared") { copy(colorMatrix = null) }
+                    "video-params/primaries" -> updateTrackMetadata("colorPrimariesCleared") { copy(colorPrimaries = null) }
+                    else -> Unit
+                }
             }
         }
 
@@ -345,21 +422,30 @@ class MpvAndroidBackend(
 
         diagnosticsJob = uiScope.launch {
             while (isActive && diagnosticsEnabled && !disposing) {
-                if (libWasLoaded && player != null && diagnosticsPollInFlight.compareAndSet(false, true)) {
-                    operationQueue.launch("pollDiagnostics") {
-                        try {
-                            val mpv = player ?: return@launch
-                            if (!diagnosticsEnabled || disposing) return@launch
-                            val snapshot = collectMpvDiagnostics(mpv)
-                            sink.onDiagnostics(snapshot)
-                        } finally {
-                            diagnosticsPollInFlight.set(false)
-                        }
-                    }
-                }
+                requestImmediateDiagnosticsPoll()
                 delay(DIAGNOSTICS_POLL_MS)
             }
         }
+    }
+
+    override fun setCurrentMediaBitDepthHint(bitDepth: Int?) {
+        mediaInfoBitDepthHint = bitDepth?.takeIf { it > 0 }
+        trackMetadata = VideoTrackMetadata()
+        publishProcessingStateSnapshot()
+    }
+
+    override fun setDebandMode(mode: DebandMode) {
+        if (debandMode == mode) return
+        debandMode = mode
+        publishProcessingStateSnapshot()
+        scheduleProcessingSync("setDebandMode")
+    }
+
+    override fun setShaderPreset(preset: ShaderPreset) {
+        if (shaderPreset == preset) return
+        shaderPreset = preset
+        publishProcessingStateSnapshot()
+        scheduleProcessingSync("setShaderPreset")
     }
 
     override fun showMessage(message: String, durationMillis: Int) {
@@ -432,7 +518,8 @@ class MpvAndroidBackend(
         if (!initStarted.compareAndSet(false, true)) return
 
         dualSurfaceActive = dualSurfaceEnabled
-        val appContext = context.applicationContext
+        val appCtx = context.applicationContext
+        appContext = appCtx
         val sessionConfig = MpvSessionConfig.capture(context, preferences, dualSurfaceEnabled)
 
         val rrController = DisplayRefreshRateController(context) { updatedRefreshRate ->
@@ -450,7 +537,7 @@ class MpvAndroidBackend(
         }) {
             if (disposing) return@launch
 
-            val configDir = ensureMpvConfigDirWithFont(appContext)
+            val configDir = ensureMpvConfigDirWithFont(appCtx)
             val hasTextureNorm16 = GlCapabilities.textureNorm16
             val createdPlaceholder = MpvPlaceholderSurface.create()
             if (disposing) {
@@ -461,7 +548,7 @@ class MpvAndroidBackend(
 
             lateinit var initialState: InitialRenderState
             val createdPlayer = try {
-                MpvPlayer.create(appContext, mpvListener, hookTimeoutMillis = HOOK_TIMEOUT_MS) {
+                MpvPlayer.create(appCtx, mpvListener, hookTimeoutMillis = HOOK_TIMEOUT_MS) {
                     initialState = applyMpvInitialOptions(sessionConfig, configDir, hasTextureNorm16)
                 }
             } catch (error: Throwable) {
@@ -481,6 +568,7 @@ class MpvAndroidBackend(
             player = createdPlayer
             createdPlayer.observeMpvProperties(sessionConfig)
             surfaceController.attachCurrentSurfacesLocked(createdPlayer)
+            publishProcessingStateSnapshot()
 
             libWasLoaded = true
             pendingLoad?.let { (source, startAt) ->
@@ -507,8 +595,99 @@ class MpvAndroidBackend(
 
     private fun loadFileInternal(mpv: MpvPlayer, pathOrUrl: String, startAt: Long) {
         diagnosticsCollector.reset()
+        trackMetadata = VideoTrackMetadata()
+        publishProcessingStateSnapshot()
         mpv.command("set", "start", "$startAt")
         mpv.command("loadfile", pathOrUrl, "replace")
+    }
+
+    private fun updateTrackMetadata(reason: String, transform: VideoTrackMetadata.() -> VideoTrackMetadata) {
+        val current = trackMetadata
+        val updated = current.transform()
+        if (updated != current) {
+            trackMetadata = updated
+            scheduleProcessingSync(reason)
+        }
+    }
+
+    private fun scheduleProcessingSync(reason: String) {
+        if (!libWasLoaded || disposing) return
+        operationQueue.launch(reason) {
+            val mpv = player ?: return@launch
+            if (disposing) return@launch
+            syncVideoProcessingLocked(mpv)
+        }
+    }
+
+    private fun computeProcessingState(): VideoProcessingState {
+        val meta = trackMetadata
+        return VideoProcessingState(
+            debandMode = debandMode,
+            shaderPreset = shaderPreset,
+            effectiveBitDepth = meta.effectiveBitDepth(mediaInfoBitDepthHint),
+            isDolbyVision = meta.isDolbyVision,
+            isHdr = meta.isHdr
+        )
+    }
+
+    private fun publishProcessingStateSnapshot(): VideoProcessingState {
+        val state = computeProcessingState()
+        if (state != latestProcessingState) {
+            latestProcessingState = state
+            sink.onVideoProcessingState(state)
+        }
+        return state
+    }
+
+    private fun syncVideoProcessingLocked(mpv: MpvPlayer, inPreloadedHook: Boolean = false) {
+        val state = publishProcessingStateSnapshot()
+        var changed = false
+
+        val desiredDeband = state.debandActive
+        if (appliedDebandFlag != desiredDeband) {
+            appliedDebandFlag = desiredDeband
+            runCatching { mpv.setProperty("deband", if (desiredDeband) "yes" else "no") }
+            changed = true
+        }
+
+        val desiredShaderPath = if (state.shaderActive) {
+            appContext?.let { MpvShaderAssetLoader.resolveShaderPath(it, state.shaderPreset) }
+        } else {
+            null
+        }
+        if (appliedShaderPath != desiredShaderPath) {
+            runCatching { mpv.command("change-list", "glsl-shaders", "clr", "") }
+            if (desiredShaderPath != null) {
+                runCatching { mpv.command("change-list", "glsl-shaders", "append", desiredShaderPath) }
+            }
+            appliedShaderPath = desiredShaderPath
+            changed = true
+        }
+
+        videoRouter.setProcessingRequirementsLocked(
+            mpv = mpv,
+            debandActive = desiredDeband,
+            shadersActive = desiredShaderPath != null,
+            inPreloadedHook = inPreloadedHook
+        )
+
+        if (changed && !inPreloadedHook) {
+            requestImmediateDiagnosticsPoll()
+        }
+    }
+
+    private fun requestImmediateDiagnosticsPoll() {
+        if (!diagnosticsEnabled || disposing || !libWasLoaded || player == null) return
+        if (!diagnosticsPollInFlight.compareAndSet(false, true)) return
+        operationQueue.launch("pollDiagnostics") {
+            try {
+                val mpv = player ?: return@launch
+                if (!diagnosticsEnabled || disposing) return@launch
+                sink.onDiagnostics(collectMpvDiagnostics(mpv))
+            } finally {
+                diagnosticsPollInFlight.set(false)
+            }
+        }
     }
 
     private fun updateStatus(status: PlaybackStatus) {
@@ -522,16 +701,15 @@ class MpvAndroidBackend(
 
     private fun canChangeTrack(): Boolean = playerInitialized && playbackStatus in arrayOf(PlaybackStatus.Playing, PlaybackStatus.Paused)
 
-    private fun collectMpvDiagnostics(mpv: MpvPlayer): PlayerDiagnostics {
-        val runtime = Runtime.getRuntime()
-        val usedMemMb = ((runtime.totalMemory() - runtime.freeMemory()) + Debug.getNativeHeapAllocatedSize()) / (1024.0 * 1024.0)
-        return diagnosticsCollector.collect(
-            sourceLabel = sourceLabel,
-            getProperty = mpv::getString,
-            preferredDisplayFps = refreshRateController?.currentDisplayRefreshRate?.takeIf { it > 0f }?.toDouble(),
-            memoryMb = usedMemMb
-        )
-    }
+    private fun collectMpvDiagnostics(mpv: MpvPlayer): PlayerDiagnostics = diagnosticsCollector.collect(
+        sourceLabel = sourceLabel,
+        getProperty = mpv::getString,
+        preferredDisplayFps = refreshRateController?.currentDisplayRefreshRate?.takeIf { it > 0f }?.toDouble(),
+        memoryMb = currentProcessMemoryMb(),
+        surfaceSize = surfaceController.currentSurfaceSize,
+        displaySize = refreshRateController?.currentDisplayPhysicalSize,
+        processingState = latestProcessingState
+    )
 
     companion object {
         const val MPV_VO_MODE_KEY = "mpv-vo-mode"

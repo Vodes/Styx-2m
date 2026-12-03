@@ -69,13 +69,11 @@ internal fun TvPlayerContent(
     val playbackSpeed by mediaPlayer.playbackSpeed.collectAsState()
     val aspectMode by mediaPlayer.aspectMode.collectAsState()
     val subtitleDelayMs by mediaPlayer.subtitleDelayMs.collectAsState()
+    val processingState by mediaPlayer.videoProcessingState.collectAsState()
 
     val sortedChapters = remember(chapters) { chapters.normalizedSorted() }
     val trackGroups = rememberPlayerTrackGroups(trackList)
-    val hasSettings = mediaPlayer.capabilities.supportsDiagnostics ||
-        mediaPlayer.capabilities.supportsPlaybackSpeed ||
-        mediaPlayer.capabilities.supportsAspectMode ||
-        mediaPlayer.capabilities.supportsSubtitleDelay
+    val hasSettings = mediaPlayer.capabilities.hasSettings
     val defaultTopToolFocus = when {
         trackGroups.hasTracks -> tracksFocusRequester
         hasSettings -> settingsFocusRequester
@@ -250,15 +248,19 @@ internal fun TvPlayerContent(
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyUp) return@onPreviewKeyEvent false
 
+                if (activeModal != TvModalOverlay.NONE) {
+                    return@onPreviewKeyEvent false
+                }
+
                 if (event.key == Key.Escape) {
-                    if (activeModal != TvModalOverlay.NONE || showChaptersStrip || controlsVisible) {
+                    if (showChaptersStrip || controlsVisible) {
                         handleBackAction()
                         return@onPreviewKeyEvent true
                     }
                     return@onPreviewKeyEvent false
                 }
 
-                if (activeModal != TvModalOverlay.NONE || showChaptersStrip) {
+                if (showChaptersStrip) {
                     return@onPreviewKeyEvent false
                 }
 
@@ -674,6 +676,7 @@ internal fun TvPlayerContent(
                     playbackSpeed = playbackSpeed,
                     aspectMode = aspectMode,
                     subtitleDelayMs = subtitleDelayMs,
+                    processingState = processingState,
                     onPerformanceOverlayChange = { enabled ->
                         showPerformanceOverlay = enabled
                         settings[PLAYER_PERFORMANCE_OVERLAY_KEY] = enabled
@@ -681,6 +684,8 @@ internal fun TvPlayerContent(
                     onPlaybackSpeedChange = { mediaPlayer.setPlaybackSpeed(it) },
                     onAspectModeChange = { mediaPlayer.setAspectMode(it) },
                     onSubtitleDelayChange = { mediaPlayer.setSubtitleDelayMs(it) },
+                    onDebandModeChange = { mediaPlayer.setDebandMode(it) },
+                    onShaderPresetChange = { mediaPlayer.setShaderPreset(it) },
                     onDismiss = {
                         activeModal = TvModalOverlay.NONE
                         bumpControlsTimer()

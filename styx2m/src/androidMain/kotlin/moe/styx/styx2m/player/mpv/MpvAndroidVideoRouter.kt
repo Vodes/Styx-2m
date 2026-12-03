@@ -12,18 +12,25 @@ internal class MpvAndroidVideoRouter(
     private val operationQueue: MpvOperationQueue,
     private val surfaceController: MpvAndroidSurfaceController,
     private val isDisposing: () -> Boolean,
-    private val currentPlayer: () -> MpvPlayer?
+    private val currentPlayer: () -> MpvPlayer?,
+    private val onTrackPreloaded: (MpvPlayer, PendingVideoTrackInfo?) -> Unit = { _, _ -> },
+    private val onVoTransitioned: () -> Unit = {}
 ) {
     private lateinit var config: MpvSessionConfig
     private var initialGlVo = "gpu"
     private var currentGlVo = "gpu"
     private var hasTextureNorm16 = true
     private var cheapRenderTierApplied = false
+    private var debandActiveForRenderTier = false
+    private val cheapRenderRestore = LinkedHashMap<String, String>()
     private var currentDvOptions: GpuVoPolicy.DvDecoderOptions? = null
     private var lastWrittenDecoderOptions: String? = null
 
     private val gpuVoReasons = LinkedHashSet<String>()
     private val hwdecHoldReasons = LinkedHashSet<String>()
+
+    @Volatile
+    private var lastWrittenHwdec: String? = null
 
     @Volatile
     private var activeGpuVoTarget: String? = null
@@ -39,6 +46,12 @@ internal class MpvAndroidVideoRouter(
 
     @Volatile
     private var hwdecHeld = false
+
+    @Volatile
+    private var planarHwdecRequested = false
+
+    @Volatile
+    private var voTransitionInFlight = false
 
     val isPlaneActive: Boolean
         get() = ::config.isInitialized && config.usesMediaCodecVo && appliedGpuVoTarget == null
@@ -56,20 +69,128 @@ internal class MpvAndroidVideoRouter(
         currentGlVo = initialState.initialGlVo
         cheapRenderTierApplied = initialState.cheapRenderTierApplied
         lastWrittenDecoderOptions = initialState.initialDecoderOptions
+        lastWrittenHwdec = sessionConfig.baseHwdec
         this.hasTextureNorm16 = hasTextureNorm16
+    }
+
+    fun setProcessingRequirementsLocked(
+        mpv: MpvPlayer,
+        debandActive: Boolean,
+        shadersActive: Boolean,
+        inPreloadedHook: Boolean = false
+    ) {
+        if (!::config.isInitialized) return
+        // Only //!HOOK LUMA shaders require planar YUV (mediacodec-copy); deband runs zero-copy on RGB OES too.
+        planarHwdecRequested = shadersActive
+        val debandChanged = debandActiveForRenderTier != debandActive
+        debandActiveForRenderTier = debandActive
+
+        if (!config.usesMediaCodecVo) {
+            syncHwdecLocked(mpv, target = currentGlVo)
+            if (debandChanged && cheapRenderTierApplied) {
+                syncCheapRenderDitherLocked(mpv)
+            }
+            return
+        }
+
+        val desired = synchronized(gpuVoReasons) {
+            gpuVoReasons.setPresence(REASON_DEBAND, debandActive)
+            gpuVoReasons.setPresence(GpuVoPolicy.REASON_SHADERS, shadersActive)
+            GpuVoPolicy.targetFor(gpuVoReasons).also { activeGpuVoTarget = it }
+        }
+
+        if (inPreloadedHook) return
+
+        if (desired != appliedGpuVoTarget) {
+            surfaceController.prepareForRenderer(onPlane = desired == null)
+            applyVoTransitionLocked(mpv, desired)
+        } else {
+            syncHwdecLocked(mpv, target = appliedGpuVoTarget)
+            if (debandChanged && cheapRenderTierApplied) {
+                syncCheapRenderDitherLocked(mpv)
+            }
+        }
+    }
+
+    fun onOsdSurfaceReady() {
+        if (!::config.isInitialized || !config.usesMediaCodecVo || isDisposing()) return
+        val target = synchronized(gpuVoReasons) { activeGpuVoTarget }
+        if (target == null && appliedGpuVoTarget != null) {
+            scheduleVoTransition(null)
+        }
     }
 
     fun routePreloaded(mpv: MpvPlayer) {
         if (!::config.isInitialized) return
-        if (config.usesMediaCodecVo) {
-            routePlanePreloadedTrack(mpv)
+        val track = mpv.readPendingVideoTrack()
+        currentVideoCodec = track?.codec
+        pendingDvProfile = track?.doviProfile
+        onTrackPreloaded(mpv, track)
+
+        val needsSw = config.usesMediaCodecVo && GpuVoPolicy.needsSoftwareDecode(
+            codec = track?.codec,
+            codecProfile = track?.codecProfile,
+            hardwareHigh10 = MediaCodecQuery.hardwareAvcHigh10,
+            hardwareHevcMain10 = MediaCodecQuery.hardwareHevcMain10,
+            hardwareAv1 = MediaCodecQuery.hardwareAv1
+        )
+        val p5Decoder = GpuVoPolicy.nativeDvDecoder(MediaCodecQuery.dvDecoderCandidates, 5) != null
+        val needsDvReshape = GpuVoPolicy.needsDvReshaping(
+            doviProfile = track?.doviProfile,
+            conversionMode = "auto",
+            nativeP5Decoder = p5Decoder,
+            softwareDecode = needsSw || config.baseHwdec == "no"
+        )
+        currentDvOptions = if (config.baseHwdec != "no") {
+            GpuVoPolicy.dvDecoderOptions(
+                conversionMode = "auto",
+                displaySupportsDv = config.displaySupportsDv,
+                doviProfile = track?.doviProfile,
+                nativeP5Decoder = p5Decoder
+            )
         } else {
-            routeGlPreloadedTrack(mpv)
+            null
+        }
+
+        synchronized(hwdecHoldReasons) {
+            hwdecHoldReasons.remove(GpuVoPolicy.REASON_HW_DECODE_FAILURE)
+            hwdecHoldReasons.setPresence(GpuVoPolicy.REASON_CODEC_SW_DECODE, needsSw)
+            hwdecHoldReasons.setPresence(GpuVoPolicy.REASON_DV_RESHAPE, needsDvReshape)
+        }
+
+        if (config.usesMediaCodecVo) {
+            val desiredTarget = synchronized(gpuVoReasons) {
+                gpuVoReasons.remove(GpuVoPolicy.REASON_FORMAT_REJECTED)
+                gpuVoReasons.remove(GpuVoPolicy.REASON_SW_DECODE)
+                gpuVoReasons.setPresence(GpuVoPolicy.REASON_CODEC_SW_DECODE, needsSw)
+                gpuVoReasons.setPresence(GpuVoPolicy.REASON_DV_RESHAPE, needsDvReshape)
+                GpuVoPolicy.targetFor(gpuVoReasons).also { activeGpuVoTarget = it }
+            }
+            if (desiredTarget != appliedGpuVoTarget) {
+                surfaceController.prepareForRenderer(onPlane = desiredTarget == null)
+                applyVoTransitionLocked(mpv, desiredTarget)
+            } else {
+                syncHwdecLocked(mpv, target = desiredTarget)
+                if (cheapRenderTierApplied) {
+                    syncCheapRenderDitherLocked(mpv)
+                }
+            }
+        } else {
+            val desiredGlVo = if (needsDvReshape) "gpu-next" else initialGlVo
+            syncHwdecLocked(mpv, target = desiredGlVo)
+            if (cheapRenderTierApplied) {
+                syncCheapRenderDitherLocked(mpv)
+            }
+            if (desiredGlVo != currentGlVo) {
+                surfaceController.attachCurrentSurfacesLocked(mpv, targetRenderer = desiredGlVo)
+                currentGlVo = desiredGlVo
+                onVoTransitioned()
+            }
         }
     }
 
     fun onHwdecCurrentChanged(hwdecCurrent: String) {
-        if (!::config.isInitialized) return
+        if (!::config.isInitialized || voTransitionInFlight) return
         val hwdecFailureAdded = if (config.baseHwdec != "no" && hwdecCurrent == "no") {
             synchronized(hwdecHoldReasons) {
                 hwdecHoldReasons.add(GpuVoPolicy.REASON_HW_DECODE_FAILURE)
@@ -84,25 +205,25 @@ internal class MpvAndroidVideoRouter(
             if ((hwdecFailureAdded || needsGlDvReshape) && !isDisposing()) {
                 operationQueue.launch("glHwdecFallback") {
                     val mpv = currentPlayer() ?: return@launch
-                    syncHwdecHoldLocked(mpv)
+                    syncHwdecLocked(mpv, target = currentGlVo)
                     if (needsGlDvReshape && currentGlVo != "gpu-next") {
                         surfaceController.attachCurrentSurfacesLocked(mpv, targetRenderer = "gpu-next")
                         currentGlVo = "gpu-next"
+                        onVoTransitioned()
                     }
                 }
             }
             return
         }
 
-        val swRender = GpuVoPolicy.needsSoftwareRender(hwdecCurrent)
+        // Ignore our own intentional mediacodec-copy decode (including while waiting for OSD surface recreation).
+        val intentionalCopy = hwdecCurrent == "mediacodec-copy" &&
+            (planarHwdecRequested || lastWrittenHwdec == "mediacodec-copy")
+        val swRender = !intentionalCopy && GpuVoPolicy.needsSoftwareRender(hwdecCurrent)
         val swDvReshape = GpuVoPolicy.softwareDecodeNeedsDvReshaping(pendingDvProfile, "auto", hwdecCurrent)
         var changed = false
         val target = synchronized(gpuVoReasons) {
-            changed = if (swRender) {
-                gpuVoReasons.add(GpuVoPolicy.REASON_SW_DECODE)
-            } else {
-                gpuVoReasons.remove(GpuVoPolicy.REASON_SW_DECODE)
-            }
+            changed = gpuVoReasons.setPresence(GpuVoPolicy.REASON_SW_DECODE, swRender)
             if (swDvReshape && gpuVoReasons.add(GpuVoPolicy.REASON_DV_RESHAPE)) {
                 changed = true
             }
@@ -117,7 +238,7 @@ internal class MpvAndroidVideoRouter(
             scheduleVoTransition(target)
         } else if (hwdecFailureAdded && !isDisposing()) {
             operationQueue.launch("hwdecHold") {
-                currentPlayer()?.let(::syncHwdecHoldLocked)
+                currentPlayer()?.let { syncHwdecLocked(it, target = appliedGpuVoTarget) }
             }
         }
     }
@@ -134,96 +255,36 @@ internal class MpvAndroidVideoRouter(
         scheduleVoTransition(next)
     }
 
-    private fun routePlanePreloadedTrack(mpv: MpvPlayer) {
-        val track = mpv.readPendingVideoTrack()
-        currentVideoCodec = track?.codec
-        pendingDvProfile = track?.doviProfile
-
-        val needsSw = GpuVoPolicy.needsSoftwareDecode(
-            codec = track?.codec,
-            codecProfile = track?.codecProfile,
-            hardwareHigh10 = MediaCodecQuery.hardwareAvcHigh10,
-            hardwareHevcMain10 = MediaCodecQuery.hardwareHevcMain10,
-            hardwareAv1 = MediaCodecQuery.hardwareAv1
-        )
-        val p5Decoder = GpuVoPolicy.nativeDvDecoder(MediaCodecQuery.dvDecoderCandidates, 5) != null
-        val needsDvReshape = GpuVoPolicy.needsDvReshaping(
-            doviProfile = track?.doviProfile,
-            conversionMode = "auto",
-            nativeP5Decoder = p5Decoder,
-            softwareDecode = needsSw
-        )
-        currentDvOptions = GpuVoPolicy.dvDecoderOptions(
-            conversionMode = "auto",
-            displaySupportsDv = config.displaySupportsDv,
-            doviProfile = track?.doviProfile,
-            nativeP5Decoder = p5Decoder
-        )
-
-        synchronized(hwdecHoldReasons) {
-            hwdecHoldReasons.remove(GpuVoPolicy.REASON_HW_DECODE_FAILURE)
-            if (needsSw) hwdecHoldReasons.add(GpuVoPolicy.REASON_CODEC_SW_DECODE) else hwdecHoldReasons.remove(GpuVoPolicy.REASON_CODEC_SW_DECODE)
-            if (needsDvReshape) hwdecHoldReasons.add(GpuVoPolicy.REASON_DV_RESHAPE) else hwdecHoldReasons.remove(GpuVoPolicy.REASON_DV_RESHAPE)
-        }
-        syncHwdecHoldLocked(mpv)
-
-        val desiredTarget = synchronized(gpuVoReasons) {
-            gpuVoReasons.remove(GpuVoPolicy.REASON_FORMAT_REJECTED)
-            gpuVoReasons.remove(GpuVoPolicy.REASON_SW_DECODE)
-            if (needsSw) gpuVoReasons.add(GpuVoPolicy.REASON_CODEC_SW_DECODE) else gpuVoReasons.remove(GpuVoPolicy.REASON_CODEC_SW_DECODE)
-            if (needsDvReshape) gpuVoReasons.add(GpuVoPolicy.REASON_DV_RESHAPE) else gpuVoReasons.remove(GpuVoPolicy.REASON_DV_RESHAPE)
-            GpuVoPolicy.targetFor(gpuVoReasons).also { activeGpuVoTarget = it }
-        }
-
-        if (desiredTarget != appliedGpuVoTarget) {
-            applyVoTransitionLocked(mpv, desiredTarget)
-        }
-    }
-
-    private fun routeGlPreloadedTrack(mpv: MpvPlayer) {
-        val track = mpv.readPendingVideoTrack()
-        currentVideoCodec = track?.codec
-        pendingDvProfile = track?.doviProfile
-
-        val p5Decoder = GpuVoPolicy.nativeDvDecoder(MediaCodecQuery.dvDecoderCandidates, 5) != null
-        val needsDvReshape = GpuVoPolicy.needsDvReshaping(
-            doviProfile = track?.doviProfile,
-            conversionMode = "auto",
-            nativeP5Decoder = p5Decoder,
-            softwareDecode = config.baseHwdec == "no"
-        )
-        currentDvOptions = if (config.baseHwdec != "no") {
-            GpuVoPolicy.dvDecoderOptions(
-                conversionMode = "auto",
-                displaySupportsDv = config.displaySupportsDv,
-                doviProfile = track?.doviProfile,
-                nativeP5Decoder = p5Decoder
-            )
+    private fun resolveDesiredHwdec(target: String?): String {
+        if (config.baseHwdec == "no") return "no"
+        val shouldHold = synchronized(hwdecHoldReasons) { hwdecHoldReasons.isNotEmpty() }
+        hwdecHeld = shouldHold
+        if (shouldHold) return "no"
+        return if (config.usesMediaCodecVo) {
+            if (target != null && planarHwdecRequested) "mediacodec-copy" else "mediacodec"
         } else {
-            null
-        }
-
-        synchronized(hwdecHoldReasons) {
-            hwdecHoldReasons.remove(GpuVoPolicy.REASON_HW_DECODE_FAILURE)
-            if (needsDvReshape) hwdecHoldReasons.add(GpuVoPolicy.REASON_DV_RESHAPE) else hwdecHoldReasons.remove(GpuVoPolicy.REASON_DV_RESHAPE)
-        }
-        syncHwdecHoldLocked(mpv)
-
-        val desiredGlVo = if (needsDvReshape) "gpu-next" else initialGlVo
-        if (desiredGlVo != currentGlVo) {
-            surfaceController.attachCurrentSurfacesLocked(mpv, targetRenderer = desiredGlVo)
-            currentGlVo = desiredGlVo
+            if (planarHwdecRequested) "mediacodec-copy" else config.baseHwdec
         }
     }
 
-    private fun syncHwdecHoldLocked(mpv: MpvPlayer) {
+    private fun syncHwdecLocked(mpv: MpvPlayer, target: String?) {
+        if (config.baseHwdec == "no") return
+        val desiredHwdec = resolveDesiredHwdec(target)
+        if (desiredHwdec != lastWrittenHwdec) {
+            lastWrittenHwdec = desiredHwdec
+            runCatching { mpv.setProperty("hwdec", desiredHwdec) }
+        }
+        syncDecoderOptionsLocked(mpv)
+    }
+
+    private fun syncDeferredPlaneDecoderStateLocked(mpv: MpvPlayer) {
         if (config.baseHwdec == "no") return
         val shouldHold = synchronized(hwdecHoldReasons) { hwdecHoldReasons.isNotEmpty() }
-        if (shouldHold != hwdecHeld) {
-            hwdecHeld = shouldHold
-            runCatching {
-                mpv.setProperty("hwdec", if (shouldHold) "no" else config.baseHwdec)
-            }
+        hwdecHeld = shouldHold
+        // Leave software-decode hold before on_preloaded continues; keep mediacodec-copy until the plane swap runs.
+        if (!shouldHold && lastWrittenHwdec == "no") {
+            lastWrittenHwdec = "mediacodec"
+            runCatching { mpv.setProperty("hwdec", "mediacodec") }
         }
         syncDecoderOptionsLocked(mpv)
     }
@@ -233,9 +294,7 @@ internal class MpvAndroidVideoRouter(
         val desired = if (hwdecHeld) "" else mediaCodecDecoderOptions(currentDvOptions)
         if (desired == lastWrittenDecoderOptions) return
         lastWrittenDecoderOptions = desired
-        runCatching {
-            mpv.setProperty("vd-lavc-o", desired)
-        }
+        runCatching { mpv.setProperty("vd-lavc-o", desired) }
     }
 
     private fun scheduleVoTransition(target: String?) {
@@ -245,7 +304,7 @@ internal class MpvAndroidVideoRouter(
             val mpv = currentPlayer() ?: return@launch
             val currentTarget = synchronized(gpuVoReasons) { activeGpuVoTarget }
             if (currentTarget == appliedGpuVoTarget) {
-                syncHwdecHoldLocked(mpv)
+                syncHwdecLocked(mpv, target = currentTarget)
                 return@launch
             }
             applyVoTransitionLocked(mpv, currentTarget)
@@ -253,33 +312,73 @@ internal class MpvAndroidVideoRouter(
     }
 
     private fun applyVoTransitionLocked(mpv: MpvPlayer, target: String?) {
-        syncHwdecHoldLocked(mpv)
-        val rendererName = target ?: "mediacodec"
-        val parkVideo = GpuVoPolicy.needsParkedRebuild(
-            codec = currentVideoCodec,
-            hwdec = if (hwdecHeld) "no" else config.baseHwdec,
-            bigOceanAv1 = MediaCodecQuery.bigOceanAv1
-        )
-        val previousVid = if (parkVideo) mpv.getString("vid") else null
-        if (parkVideo && previousVid != null && previousVid != "no") {
-            runCatching { mpv.setProperty("vid", "no") }
+        // Wait for the OSD SurfaceView to finish recreating before switching back to vo=mediacodec.
+        if (target == null && surfaceController.hasValidRealVideoSurface() && !surfaceController.hasValidOsdSurface()) {
+            syncDeferredPlaneDecoderStateLocked(mpv)
+            surfaceController.prepareForRenderer(onPlane = true)
+            return
         }
+
+        voTransitionInFlight = true
         try {
-            surfaceController.attachCurrentSurfacesLocked(mpv, targetRenderer = rendererName)
-            appliedGpuVoTarget = target
-            if (target != null && !cheapRenderTierApplied &&
-                GpuVoPolicy.needsCheapRenderTier(glVoActive = true, textureNorm16 = hasTextureNorm16)
-            ) {
-                GpuVoPolicy.CHEAP_RENDER_OPTIONS.forEach { (option, value) ->
-                    runCatching { mpv.setProperty(option, value) }
+            syncHwdecLocked(mpv, target = target)
+            val rendererName = target ?: "mediacodec"
+            val parkVideo = GpuVoPolicy.needsParkedRebuild(
+                codec = currentVideoCodec,
+                hwdec = lastWrittenHwdec ?: config.baseHwdec,
+                bigOceanAv1 = MediaCodecQuery.bigOceanAv1
+            )
+            val previousVid = if (parkVideo) mpv.getString("vid") else null
+            if (parkVideo && previousVid != null && previousVid != "no") {
+                runCatching { mpv.setProperty("vid", "no") }
+            }
+            try {
+                surfaceController.attachCurrentSurfacesLocked(mpv, targetRenderer = rendererName)
+                appliedGpuVoTarget = target
+                applyCheapRenderTierLocked(mpv, glVoActive = target != null)
+            } finally {
+                if (parkVideo && previousVid != null && previousVid != "no") {
+                    runCatching { mpv.setProperty("vid", previousVid) }
+                    runCatching { mpv.command("seek", "0", "relative", "exact") }
                 }
-                cheapRenderTierApplied = true
             }
         } finally {
-            if (parkVideo && previousVid != null && previousVid != "no") {
-                runCatching { mpv.setProperty("vid", previousVid) }
-            }
+            voTransitionInFlight = false
         }
         surfaceController.applyRendererViews(onPlane = appliedGpuVoTarget == null)
+        onVoTransitioned()
+    }
+
+    private fun applyCheapRenderTierLocked(mpv: MpvPlayer, glVoActive: Boolean) {
+        val wanted = GpuVoPolicy.needsCheapRenderTier(glVoActive = glVoActive, textureNorm16 = hasTextureNorm16)
+        if (wanted == cheapRenderTierApplied) {
+            if (wanted) syncCheapRenderDitherLocked(mpv)
+            return
+        }
+        if (wanted) {
+            GpuVoPolicy.CHEAP_RENDER_OPTIONS.forEach { (option, value) ->
+                if (option == "tone-mapping") return@forEach
+                mpv.getString(option)?.let { previous -> cheapRenderRestore[option] = previous }
+                val effectiveValue = if (option == "dither" && debandActiveForRenderTier) "ordered" else value
+                runCatching { mpv.setProperty(option, effectiveValue) }
+            }
+        } else {
+            cheapRenderRestore.forEach { (option, value) ->
+                runCatching { mpv.setProperty(option, value) }
+            }
+            cheapRenderRestore.clear()
+        }
+        cheapRenderTierApplied = wanted
+    }
+
+    private fun syncCheapRenderDitherLocked(mpv: MpvPlayer) {
+        runCatching { mpv.setProperty("dither", if (debandActiveForRenderTier) "ordered" else "no") }
+    }
+
+    private fun <T> MutableSet<T>.setPresence(value: T, present: Boolean): Boolean =
+        if (present) add(value) else remove(value)
+
+    companion object {
+        const val REASON_DEBAND = "deband"
     }
 }
