@@ -2,6 +2,7 @@ package moe.styx.styx2m.player
 
 import android.app.Activity
 import android.content.Context
+import android.graphics.Point
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Handler
@@ -23,7 +24,8 @@ import kotlin.math.roundToInt
  */
 internal class DisplayRefreshRateController(
     context: Context,
-    private val onDisplayRefreshRateChanged: (Float) -> Unit = {}
+    private val onDisplayRefreshRateChanged: (Float) -> Unit = {},
+    private val onDisplaySizeChanged: (physical: Pair<Int, Int>?, logical: Pair<Int, Int>?) -> Unit = { _, _ -> }
 ) {
     private val appContext = context.applicationContext
     private val activity: Activity? = context.findActivity()
@@ -60,6 +62,10 @@ internal class DisplayRefreshRateController(
     var currentDisplayPhysicalSize: Pair<Int, Int>? = readCurrentDisplayPhysicalSize()
         private set
 
+    @Volatile
+    var currentDisplayLogicalSize: Pair<Int, Int>? = readCurrentDisplayLogicalSize()
+        private set
+
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = Unit
         override fun onDisplayRemoved(displayId: Int) = Unit
@@ -67,7 +73,15 @@ internal class DisplayRefreshRateController(
             if (released) return
             val targetDisplayId = resolveDisplay()?.displayId ?: Display.DEFAULT_DISPLAY
             if (displayId != targetDisplayId) return
-            currentDisplayPhysicalSize = readCurrentDisplayPhysicalSize()
+            val previousPhysical = currentDisplayPhysicalSize
+            val previousLogical = currentDisplayLogicalSize
+            val updatedPhysical = readCurrentDisplayPhysicalSize()
+            val updatedLogical = readCurrentDisplayLogicalSize()
+            if (updatedPhysical != previousPhysical || updatedLogical != previousLogical) {
+                currentDisplayPhysicalSize = updatedPhysical
+                currentDisplayLogicalSize = updatedLogical
+                onDisplaySizeChanged(updatedPhysical, updatedLogical)
+            }
             val updatedRate = readCurrentDisplayRefreshRate()
             if (updatedRate > 0f && abs(updatedRate - currentDisplayRefreshRate) > 0.05f) {
                 currentDisplayRefreshRate = updatedRate
@@ -249,6 +263,21 @@ internal class DisplayRefreshRateController(
 
     private fun readCurrentDisplayPhysicalSize(): Pair<Int, Int>? = resolveDisplay()?.mode?.let { mode ->
         if (mode.physicalWidth > 0 && mode.physicalHeight > 0) mode.physicalWidth to mode.physicalHeight else null
+    }
+
+    private fun readCurrentDisplayLogicalSize(): Pair<Int, Int>? {
+        val windowManager = activity?.windowManager
+            ?: appContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && windowManager != null) {
+            val bounds = runCatching { windowManager.maximumWindowMetrics.bounds }.getOrNull()
+            if (bounds != null && bounds.width() > 0 && bounds.height() > 0) {
+                return bounds.width() to bounds.height()
+            }
+        }
+        val point = Point()
+        @Suppress("DEPRECATION")
+        resolveDisplay()?.getRealSize(point)
+        return if (point.x > 0 && point.y > 0) point.x to point.y else null
     }
 
     companion object {

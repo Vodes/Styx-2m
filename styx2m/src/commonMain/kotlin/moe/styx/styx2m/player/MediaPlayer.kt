@@ -146,6 +146,7 @@ class MediaPlayer(val initialEntryID: String, val startAt: Long = 0L) : PlayerBa
             videoProcessingState.value = videoProcessingState.value.copy(
                 effectiveBitDepth = bitDepthHint,
                 isDolbyVision = false,
+                dolbyVisionProfile = null,
                 isHdr = false
             )
             backend.setCurrentMediaBitDepthHint(bitDepthHint)

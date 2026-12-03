@@ -119,11 +119,35 @@ enum class ShaderPreset(
     }
 }
 
+enum class GlRenderResolutionMode(val key: String, val label: String) {
+    AUTO("auto", "Auto"),
+    DISPLAY("display", "Display"),
+    WINDOW("window", "Window");
+
+    companion object {
+        const val SETTINGS_KEY = "mpv-gl-render-resolution"
+
+        fun fromKey(key: String?): GlRenderResolutionMode? =
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) }
+
+        fun fromLabel(label: String): GlRenderResolutionMode =
+            entries.firstOrNull { it.label.equals(label, ignoreCase = true) } ?: AUTO
+
+        fun readCurrent(): GlRenderResolutionMode =
+            fromKey(settings.getStringOrNull(SETTINGS_KEY)) ?: AUTO
+
+        fun save(mode: GlRenderResolutionMode) {
+            settings[SETTINGS_KEY] = mode.key
+        }
+    }
+}
+
 data class VideoProcessingState(
     val debandMode: DebandMode = DebandMode.OFF,
     val shaderPreset: ShaderPreset = ShaderPreset.OFF,
     val effectiveBitDepth: Int? = null,
     val isDolbyVision: Boolean = false,
+    val dolbyVisionProfile: Int? = null,
     val isHdr: Boolean = false
 ) {
     val debandActive: Boolean

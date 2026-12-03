@@ -11,10 +11,12 @@ import com.edde746.mpv.MpvPlaceholderSurface
 import com.edde746.mpv.MpvPlayer
 import com.edde746.mpv.VideoRectPolicy
 import moe.styx.common.util.Log
+import moe.styx.styx2m.player.GlRenderResolutionMode
 import moe.styx.styx2m.player.VideoAspectMode
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.roundToInt
 
 /**
  * Owns Android SurfaceViews, placeholder fallback surface, surface-generation handoffs,
@@ -87,6 +89,28 @@ internal class MpvAndroidSurfaceController(
     private var videoDisplayHeight = 0
 
     @Volatile
+    private var containerWidth = 0
+
+    @Volatile
+    private var containerHeight = 0
+
+    @Volatile
+    private var displayPhysicalSize: Pair<Int, Int>? = null
+
+    @Volatile
+    private var displayLogicalSize: Pair<Int, Int>? = null
+
+    @Volatile
+    private var glRenderResolutionMode: GlRenderResolutionMode = GlRenderResolutionMode.readCurrent()
+
+    @Volatile
+    private var shadersActive = false
+
+    // Accessed on the main thread when applying SurfaceHolder.setFixedSize / setSizeFromLayout.
+    @Volatile
+    private var fixedSurfaceSize: Pair<Int, Int>? = null
+
+    @Volatile
     private var aspectMode: VideoAspectMode = VideoAspectMode.FIT
     private val lastPublishedVideoRect = AtomicReference<VideoRectPolicy.Rect?>(null)
 
@@ -97,10 +121,12 @@ internal class MpvAndroidSurfaceController(
             if (dualSurfaceEnabled && isPlaneRequested() && isPlaneActive()) {
                 publishCurrentVideoRect()
             } else {
-                val width = videoView.width
-                val height = videoView.height
-                if (width > 0 && height > 0 && (width != lastSurfaceWidth || height != lastSurfaceHeight)) {
-                    rememberSurfaceSize(width, height)
+                syncFixedGlSurfaceSizeOnMain()
+                val effective = fixedSurfaceSize ?: (videoView.width to videoView.height)
+                if (effective.first > 0 && effective.second > 0 &&
+                    (effective.first != lastSurfaceWidth || effective.second != lastSurfaceHeight)
+                ) {
+                    rememberSurfaceSize(effective.first, effective.second)
                     scheduleSurfaceSizeSync("globalLayout", force = false)
                 }
             }
@@ -131,6 +157,10 @@ internal class MpvAndroidSurfaceController(
         override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
             val width = right - left
             val height = bottom - top
+            if (width > 0 && height > 0) {
+                containerWidth = width
+                containerHeight = height
+            }
             val videoView = videoSurfaceView
             val osdView = osdSurfaceView
 
@@ -149,8 +179,12 @@ internal class MpvAndroidSurfaceController(
                     }
                 } else {
                     videoView.layout(0, 0, width, height)
-                    if (width > 0 && height > 0 && (changed || width != lastSurfaceWidth || height != lastSurfaceHeight)) {
-                        rememberSurfaceSize(width, height)
+                    syncFixedGlSurfaceSizeOnMain()
+                    val effective = fixedSurfaceSize ?: (width to height)
+                    if (effective.first > 0 && effective.second > 0 &&
+                        (changed || effective.first != lastSurfaceWidth || effective.second != lastSurfaceHeight)
+                    ) {
+                        rememberSurfaceSize(effective.first, effective.second)
                         post { scheduleSurfaceSizeSync("onLayout", force = changed) }
                     }
                 }
@@ -204,6 +238,7 @@ internal class MpvAndroidSurfaceController(
         if (videoDisplayWidth == clamped) return
         videoDisplayWidth = clamped
         requestPlaneLayout(forceRectPublish = true)
+        postOnMain { syncFixedGlSurfaceSizeOnMain() }
     }
 
     fun updateVideoDisplayHeight(height: Int) {
@@ -211,6 +246,20 @@ internal class MpvAndroidSurfaceController(
         if (videoDisplayHeight == clamped) return
         videoDisplayHeight = clamped
         requestPlaneLayout(forceRectPublish = true)
+        postOnMain { syncFixedGlSurfaceSizeOnMain() }
+    }
+
+    fun updateDisplaySizes(physical: Pair<Int, Int>?, logical: Pair<Int, Int>?) {
+        if (displayPhysicalSize == physical && displayLogicalSize == logical) return
+        displayPhysicalSize = physical
+        displayLogicalSize = logical
+        postOnMain { syncFixedGlSurfaceSizeOnMain() }
+    }
+
+    fun updateShadersActive(active: Boolean) {
+        if (shadersActive == active) return
+        shadersActive = active
+        postOnMain { syncFixedGlSurfaceSizeOnMain() }
     }
 
     fun updateAspectMode(mode: VideoAspectMode) {
@@ -224,6 +273,7 @@ internal class MpvAndroidSurfaceController(
             if (isDisposing()) return@postOnMain
             if (onPlane) {
                 osdSurfaceView?.visibility = View.VISIBLE
+                syncFixedGlSurfaceSizeOnMain()
             }
             videoSurfaceView?.requestLayout()
             surfaceContainer?.requestLayout()
@@ -237,14 +287,16 @@ internal class MpvAndroidSurfaceController(
             if (onPlane) {
                 lastPublishedVideoRect.set(null)
             }
+            syncFixedGlSurfaceSizeOnMain()
             videoSurfaceView?.requestLayout()
             surfaceContainer?.requestLayout()
             if (!onPlane) {
                 val container = surfaceContainer
-                val width = container?.width?.takeIf { it > 0 } ?: videoSurfaceView?.width ?: 0
-                val height = container?.height?.takeIf { it > 0 } ?: videoSurfaceView?.height ?: 0
-                if (width > 0 && height > 0) {
-                    rememberSurfaceSize(width, height)
+                val fallbackW = container?.width?.takeIf { it > 0 } ?: videoSurfaceView?.width ?: 0
+                val fallbackH = container?.height?.takeIf { it > 0 } ?: videoSurfaceView?.height ?: 0
+                val effective = fixedSurfaceSize ?: (fallbackW to fallbackH)
+                if (effective.first > 0 && effective.second > 0) {
+                    rememberSurfaceSize(effective.first, effective.second)
                     scheduleSurfaceSizeSync("rendererViews", force = true)
                 }
             }
@@ -317,11 +369,68 @@ internal class MpvAndroidSurfaceController(
         videoSurfaceView = null
         osdSurfaceView = null
         surfaceContainer = null
+        fixedSurfaceSize = null
+        containerWidth = 0
+        containerHeight = 0
         pendingVideoSurface = null
         pendingOsdSurface = null
         attachedVideoSurface = null
         attachedOsdSurface = null
         return placeholder.also { placeholder = null }
+    }
+
+    // On displays whose Android UI is scaled below the physical panel resolution (e.g. 4K Android TV
+    // with a 1080p UI, or FHD+ override on a QHD+ screen), SurfaceView inherits the logical window size
+    // unless given a fixed buffer size. Scaling by physical / maxLogical preserves aspect ratio and
+    // avoids supersampling split-screen or PiP windows on native-resolution tablets and phones.
+    private fun desiredFixedGlSize(containerW: Int, containerH: Int): Pair<Int, Int>? {
+        if (isDisposing() || (dualSurfaceEnabled && (isPlaneRequested() || isPlaneActive()))) return null
+        if (containerW <= 0 || containerH <= 0) return null
+        val (dispW, dispH) = displayPhysicalSize ?: return null
+        val (logicalW, logicalH) = displayLogicalSize ?: (containerW to containerH)
+        val physLong = maxOf(dispW, dispH)
+        val physShort = minOf(dispW, dispH)
+        val logLong = maxOf(logicalW, logicalH)
+        val logShort = minOf(logicalW, logicalH)
+        if (logLong <= 0 || logShort <= 0) return null
+        if (physLong <= logLong && physShort <= logShort) return null
+
+        val landscape = containerW >= containerH
+        val maxW = if (landscape) physLong else physShort
+        val maxH = if (landscape) physShort else physLong
+        val scaleX = (if (landscape) physLong.toDouble() / logLong else physShort.toDouble() / logShort).coerceAtLeast(1.0)
+        val scaleY = (if (landscape) physShort.toDouble() / logShort else physLong.toDouble() / logLong).coerceAtLeast(1.0)
+        val targetW = (containerW * scaleX).roundToInt().coerceAtMost(maxW)
+        val targetH = (containerH * scaleY).roundToInt().coerceAtMost(maxH)
+        if (targetW <= containerW && targetH <= containerH) return null
+
+        return when (glRenderResolutionMode) {
+            GlRenderResolutionMode.WINDOW -> null
+
+            GlRenderResolutionMode.DISPLAY -> targetW to targetH
+
+            GlRenderResolutionMode.AUTO ->
+                if (shadersActive || videoDisplayWidth > containerW || videoDisplayHeight > containerH) {
+                    targetW to targetH
+                } else {
+                    null
+                }
+        }
+    }
+
+    private fun syncFixedGlSurfaceSizeOnMain() {
+        if (isDisposing()) return
+        val videoView = videoSurfaceView ?: return
+        val w = containerWidth.takeIf { it > 0 } ?: surfaceContainer?.width?.takeIf { it > 0 } ?: videoView.width
+        val h = containerHeight.takeIf { it > 0 } ?: surfaceContainer?.height?.takeIf { it > 0 } ?: videoView.height
+        val target = desiredFixedGlSize(w, h)
+        if (target == fixedSurfaceSize) return
+        fixedSurfaceSize = target
+        if (target != null) {
+            videoView.holder.setFixedSize(target.first, target.second)
+        } else {
+            videoView.holder.setSizeFromLayout()
+        }
     }
 
     private fun computePlaneVideoSize(containerWidth: Int, containerHeight: Int): VideoRectPolicy.Size? {

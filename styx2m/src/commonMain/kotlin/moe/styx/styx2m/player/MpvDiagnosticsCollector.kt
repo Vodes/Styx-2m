@@ -15,10 +15,6 @@ internal class MpvDiagnosticsCollector {
         val audioCodec: String?,
         val sampleRate: String?,
         val channels: String?,
-        val matrix: String?,
-        val primaries: String?,
-        val transfer: String?,
-        val hdr: HdrDiagnostics?,
         val cacheLimit: String?
     )
 
@@ -66,26 +62,6 @@ internal class MpvDiagnosticsCollector {
             val audioCodec = prop("audio-codec-name")?.uppercase()
             val sampleRate = propDouble("audio-params/samplerate")?.let { "${formatFixed(it / 1000.0, 1)} kHz" }
             val channels = prop("audio-params/hr-channels") ?: prop("audio-params/channels")
-
-            val matrix = prop("video-params/colormatrix")
-            val primaries = prop("video-params/primaries")
-            val transfer = prop("video-params/gamma")
-
-            val maxLuma = propDouble("video-params/max-luma")?.takeIf { it > 0.0 }
-            val minLuma = propDouble("video-params/min-luma")?.takeIf { it > 0.0 }
-            val maxCll = propDouble("video-params/max-cll")?.takeIf { it > 0.0 }
-            val maxFall = propDouble("video-params/max-fall")?.takeIf { it > 0.0 }
-            val isHdrTransfer = transfer != null && (transfer.contains("pq", ignoreCase = true) || transfer.contains("hlg", ignoreCase = true))
-            val hdrDiagnostics = if (isHdrTransfer || maxCll != null || maxFall != null) {
-                HdrDiagnostics(
-                    maxLuma = maxLuma?.let { "${it.roundToInt()} cd/m²" },
-                    minLuma = minLuma?.let { "${formatFixed(it, 4)} cd/m²" },
-                    maxCll = maxCll?.let { "${it.roundToInt()} cd/m²" },
-                    maxFall = maxFall?.let { "${it.roundToInt()} cd/m²" }
-                )
-            } else {
-                null
-            }
             val cacheLimit = propLong("demuxer-max-bytes")?.let { "${formatFixed(it / (1024.0 * 1024.0), 1)} MB" }
 
             CachedStaticMpvDiagnostics(
@@ -97,10 +73,6 @@ internal class MpvDiagnosticsCollector {
                 audioCodec = audioCodec,
                 sampleRate = sampleRate,
                 channels = channels,
-                matrix = matrix,
-                primaries = primaries,
-                transfer = transfer,
-                hdr = hdrDiagnostics,
                 cacheLimit = cacheLimit
             ).also {
                 // Only cache once media metadata has actually populated.
@@ -110,12 +82,59 @@ internal class MpvDiagnosticsCollector {
             }
         }
 
-        // Dynamic playback/render properties must be read live so VO, hwdec, surface, deband, and shader changes appear immediately.
+        // Dynamic playback/render properties must be read live so VO, hwdec, color, surface, deband, and shader changes appear immediately.
         val rawHwdec = prop("hwdec-current")
         val hwdec = rawHwdec?.let { if (it == "no") "software" else it }
         val activeVo = prop("current-vo")
         val aspect = prop("video-params/aspect-name")
         val pixelFmt = prop("video-params/hw-pixelformat") ?: prop("video-params/pixelformat")
+
+        val isDvP5 = processingState?.dolbyVisionProfile == 5
+        val rawMatrix = prop("video-params/colormatrix")
+        val rawPrimaries = prop("video-params/primaries")
+        val rawTransfer = prop("video-params/gamma")
+        // Profile 5 DV uses proprietary IPTPQc2 with unspecified HEVC VUI, so mpv/MediaCodec defaults to bt.709/bt.1886.
+        val matrix = if (isDvP5 && (rawMatrix == null || rawMatrix.equals("auto", true) || rawMatrix.equals("bt.709", true))) {
+            "dolbyvision"
+        } else {
+            rawMatrix
+        }
+        val primaries = if (isDvP5 && (rawPrimaries == null || rawPrimaries.equals("auto", true) || rawPrimaries.equals("bt.709", true))) {
+            "bt.2020"
+        } else {
+            rawPrimaries
+        }
+        val transfer = if (isDvP5 && (rawTransfer == null || rawTransfer.equals("auto", true) || rawTransfer.equals("bt.1886", true))) {
+            "pq"
+        } else {
+            rawTransfer
+        }
+        val colorFormat = when {
+            processingState?.isDolbyVision == true ->
+                processingState.dolbyVisionProfile?.let { "Dolby Vision (P$it)" } ?: "Dolby Vision"
+
+            transfer?.contains("pq", ignoreCase = true) == true -> "HDR (PQ)"
+
+            transfer?.contains("hlg", ignoreCase = true) == true -> "HLG"
+
+            else -> null
+        }
+
+        val maxLuma = propDouble("video-params/max-luma")?.takeIf { it > 0.0 }
+        val minLuma = propDouble("video-params/min-luma")?.takeIf { it > 0.0 }
+        val maxCll = propDouble("video-params/max-cll")?.takeIf { it > 0.0 }
+        val maxFall = propDouble("video-params/max-fall")?.takeIf { it > 0.0 }
+        val isHdrTransfer = transfer != null && (transfer.contains("pq", ignoreCase = true) || transfer.contains("hlg", ignoreCase = true))
+        val hdrDiagnostics = if (isHdrTransfer || maxCll != null || maxFall != null) {
+            HdrDiagnostics(
+                maxLuma = maxLuma?.let { "${it.roundToInt()} cd/m²" },
+                minLuma = minLuma?.let { "${formatFixed(it, 4)} cd/m²" },
+                maxCll = maxCll?.let { "${it.roundToInt()} cd/m²" },
+                maxFall = maxFall?.let { "${it.roundToInt()} cd/m²" }
+            )
+        } else {
+            null
+        }
 
         val videoBitrate = propDouble("video-bitrate")?.let(::formatBitrate)
         val audioBitrate = propDouble("audio-bitrate")?.let(::formatBitrate)
@@ -150,7 +169,11 @@ internal class MpvDiagnosticsCollector {
         val osdDims = parseOsdDimensions(prop("osd-dimensions"))
         val osdSizeStr = osdDims?.let { "${it.width}x${it.height}" }
         val viewSurfaceStr = surfaceSize?.toDimensionString()
-        val surfaceStr = if (isGlVo) osdSizeStr ?: viewSurfaceStr else viewSurfaceStr ?: osdSizeStr
+        val surfaceStr = when {
+            isGlVo -> osdSizeStr ?: viewSurfaceStr
+            activeVo == "mediacodec" -> staticMeta.resolution?.let { "$it (direct)" } ?: viewSurfaceStr ?: osdSizeStr
+            else -> viewSurfaceStr ?: osdSizeStr
+        }
         val drawnStr = if (isGlVo && osdDims != null && osdDims.drawnWidth > 0 && osdDims.drawnHeight > 0) {
             "${osdDims.drawnWidth}x${osdDims.drawnHeight}".takeIf { it != surfaceStr }
         } else {
@@ -211,11 +234,12 @@ internal class MpvDiagnosticsCollector {
             ),
             color = ColorDiagnostics(
                 pixelFormat = pixelFmt,
-                matrix = staticMeta.matrix,
-                primaries = staticMeta.primaries,
-                transfer = staticMeta.transfer
+                format = colorFormat,
+                matrix = matrix,
+                primaries = primaries,
+                transfer = transfer
             ),
-            hdr = staticMeta.hdr,
+            hdr = hdrDiagnostics,
             performance = PerformanceDiagnostics(
                 renderFps = renderFps,
                 displayFps = displayFps,

@@ -67,12 +67,13 @@ data class AudioDiagnostics(
 
 data class ColorDiagnostics(
     val pixelFormat: String? = null,
+    val format: String? = null,
     val matrix: String? = null,
     val primaries: String? = null,
     val transfer: String? = null
 ) {
     fun hasData(): Boolean =
-        !pixelFormat.isNullOrBlank() || !matrix.isNullOrBlank() ||
+        !pixelFormat.isNullOrBlank() || !format.isNullOrBlank() || !matrix.isNullOrBlank() ||
             !primaries.isNullOrBlank() || !transfer.isNullOrBlank()
 }
 

@@ -184,12 +184,12 @@ internal fun MpvPlayer.observeMpvProperties(config: MpvSessionConfig) {
         add("video-params/gamma" to PropertyFormat.String)
         add("video-params/colormatrix" to PropertyFormat.String)
         add("video-params/primaries" to PropertyFormat.String)
+        add("dwidth" to PropertyFormat.Int64)
+        add("dheight" to PropertyFormat.Int64)
         if (config.usesMediaCodecVo || config.baseHwdec != "no") {
             add("hwdec-current" to PropertyFormat.String)
         }
         if (config.usesMediaCodecVo) {
-            add("dwidth" to PropertyFormat.Int64)
-            add("dheight" to PropertyFormat.Int64)
             add("vo-format-rejected" to PropertyFormat.Flag)
         }
     }

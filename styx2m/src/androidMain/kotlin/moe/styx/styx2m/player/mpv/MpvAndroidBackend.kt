@@ -89,11 +89,14 @@ class MpvAndroidBackend(
         val codecProfile: String? = null,
         val pixelFormat: String? = null,
         val hwPixelFormat: String? = null,
-        val isDolbyVision: Boolean = false,
+        val dolbyVisionProfile: Int? = null,
         val colorMatrix: String? = null,
         val colorPrimaries: String? = null,
         val colorGamma: String? = null
     ) {
+        val isDolbyVision: Boolean
+            get() = dolbyVisionProfile != null
+
         val isHdr: Boolean
             get() = colorMatrix?.contains("bt.2020", ignoreCase = true) == true ||
                 colorPrimaries?.contains("bt.2020", ignoreCase = true) == true ||
@@ -150,7 +153,7 @@ class MpvAndroidBackend(
             trackMetadata = trackMetadata.copy(
                 codec = track?.codec,
                 codecProfile = track?.codecProfile,
-                isDolbyVision = track?.doviProfile != null
+                dolbyVisionProfile = track?.doviProfile
             )
             syncVideoProcessingLocked(mpv, inPreloadedHook = true)
         },
@@ -523,14 +526,26 @@ class MpvAndroidBackend(
         appContext = appCtx
         val sessionConfig = MpvSessionConfig.capture(context, preferences, dualSurfaceEnabled)
 
-        val rrController = DisplayRefreshRateController(context) { updatedRefreshRate ->
-            if (dualSurfaceActive && !disposing) {
-                operationQueue.launch("displayFpsOverride") {
-                    player?.setProperty("display-fps-override", updatedRefreshRate.toString())
+        val rrController = DisplayRefreshRateController(
+            context = context,
+            onDisplayRefreshRateChanged = { updatedRefreshRate ->
+                if (dualSurfaceActive && !disposing) {
+                    operationQueue.launch("displayFpsOverride") {
+                        player?.setProperty("display-fps-override", updatedRefreshRate.toString())
+                    }
+                }
+            },
+            onDisplaySizeChanged = { updatedPhysical, updatedLogical ->
+                if (!disposing) {
+                    surfaceController.updateDisplaySizes(updatedPhysical, updatedLogical)
                 }
             }
-        }
+        )
         refreshRateController = rrController
+        surfaceController.updateDisplaySizes(
+            physical = rrController.currentDisplayPhysicalSize,
+            logical = rrController.currentDisplayLogicalSize
+        )
         latestVideoSurface?.let(rrController::attachSurface)
 
         operationQueue.launch("initialize", onError = { error ->
@@ -627,6 +642,7 @@ class MpvAndroidBackend(
             shaderPreset = shaderPreset,
             effectiveBitDepth = meta.effectiveBitDepth(mediaInfoBitDepthHint),
             isDolbyVision = meta.isDolbyVision,
+            dolbyVisionProfile = meta.dolbyVisionProfile,
             isHdr = meta.isHdr
         )
     }
@@ -665,10 +681,12 @@ class MpvAndroidBackend(
             changed = true
         }
 
+        val shadersEnabled = desiredShaderPath != null
+        surfaceController.updateShadersActive(shadersEnabled)
         videoRouter.setProcessingRequirementsLocked(
             mpv = mpv,
             debandActive = desiredDeband,
-            shadersActive = desiredShaderPath != null,
+            shadersActive = shadersEnabled,
             inPreloadedHook = inPreloadedHook
         )
 

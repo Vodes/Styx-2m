@@ -101,6 +101,7 @@ fun PlayerPerformanceOverlay(
                         icon = Icons.Default.Palette,
                         rows = listOfNotNull(
                             c.pixelFormat?.let { "Pixel Fmt" to it },
+                            c.format?.let { "Format" to it },
                             c.matrix?.let { "Matrix" to it },
                             c.primaries?.let { "Primaries" to it },
                             c.transfer?.let { "Transfer" to it }

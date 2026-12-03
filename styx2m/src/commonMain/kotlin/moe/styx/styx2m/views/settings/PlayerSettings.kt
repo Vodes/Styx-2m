@@ -23,6 +23,7 @@ import moe.styx.common.compose.components.misc.Toggles.settingsContainer
 import moe.styx.common.compose.settings
 import moe.styx.common.compose.utils.*
 import moe.styx.styx2m.player.DebandMode
+import moe.styx.styx2m.player.GlRenderResolutionMode
 import moe.styx.styx2m.player.ShaderPreset
 
 private val debandDescription = """
@@ -33,6 +34,11 @@ private val debandDescription = """
 private val shaderDescription = """
         GLSL upscaling shader for MPV (switches to GL output while active; bypassed on Dolby Vision).
         ArtCNN activates when upscaling >1.3×; NVScaler auto-skips HDR.
+""".trimIndent()
+
+private val glRenderResolutionDescription = """
+        Framebuffer size for MPV's OpenGL output when Android scales the UI below the display's native resolution (such as 4K TVs or downscaled screens).
+        Auto matches the display when shaders are active or video exceeds the UI size; Display always matches the display; Window stays at UI resolution.
 """.trimIndent()
 
 private val hwDecoding = """
@@ -144,6 +150,17 @@ fun MpvSettings() {
                     value = settings["mpv-vo-mode", "mediacodec"],
                     choices = listOf("mediacodec", "gl"),
                 ) { settings["mpv-vo-mode"] = it }
+
+                var glRenderResolution by remember { mutableStateOf(GlRenderResolutionMode.readCurrent()) }
+                Toggles.ContainerRadioSelect(
+                    "GL Render Resolution",
+                    glRenderResolutionDescription,
+                    value = glRenderResolution.label,
+                    choices = GlRenderResolutionMode.entries.map(GlRenderResolutionMode::label),
+                ) { chosen ->
+                    glRenderResolution = GlRenderResolutionMode.fromLabel(chosen)
+                    GlRenderResolutionMode.save(glRenderResolution)
+                }
 
                 Toggles.ContainerRadioSelect(
                     "GPU-API",
