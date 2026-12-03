@@ -26,6 +26,7 @@ internal class MpvAndroidSurfaceController(
     private val currentPlayer: () -> MpvPlayer?,
     private val isPlaneActive: () -> Boolean,
     private val isPlaneRequested: () -> Boolean,
+    private val isPaused: () -> Boolean = { false },
     private val onVideoSurfaceChanged: (Surface?) -> Unit = {},
     private val onOsdSurfaceReady: () -> Unit = {}
 ) {
@@ -69,7 +70,7 @@ internal class MpvAndroidSurfaceController(
     @Volatile
     private var lastSurfaceHeight = 0
 
-    @Volatile
+    // Accessed only on operationQueue.
     private var lastAppliedSurfaceSize: String? = null
 
     val currentSurfaceSize: Pair<Int, Int>?
@@ -90,6 +91,33 @@ internal class MpvAndroidSurfaceController(
     private val lastPublishedVideoRect = AtomicReference<VideoRectPolicy.Rect?>(null)
 
     private inner class MpvSurfaceContainer(context: Context) : FrameLayout(context) {
+        private val globalLayoutListener = ViewTreeObserver.OnGlobalLayoutListener {
+            if (isDisposing()) return@OnGlobalLayoutListener
+            val videoView = videoSurfaceView ?: return@OnGlobalLayoutListener
+            if (dualSurfaceEnabled && isPlaneRequested() && isPlaneActive()) {
+                publishCurrentVideoRect()
+            } else {
+                val width = videoView.width
+                val height = videoView.height
+                if (width > 0 && height > 0 && (width != lastSurfaceWidth || height != lastSurfaceHeight)) {
+                    rememberSurfaceSize(width, height)
+                    scheduleSurfaceSizeSync("globalLayout", force = false)
+                }
+            }
+        }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            viewTreeObserver.addOnGlobalLayoutListener(globalLayoutListener)
+        }
+
+        override fun onDetachedFromWindow() {
+            if (viewTreeObserver.isAlive) {
+                viewTreeObserver.removeOnGlobalLayoutListener(globalLayoutListener)
+            }
+            super.onDetachedFromWindow()
+        }
+
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             super.onMeasure(widthMeasureSpec, heightMeasureSpec)
             val videoView = videoSurfaceView ?: return
@@ -121,6 +149,10 @@ internal class MpvAndroidSurfaceController(
                     }
                 } else {
                     videoView.layout(0, 0, width, height)
+                    if (width > 0 && height > 0 && (changed || width != lastSurfaceWidth || height != lastSurfaceHeight)) {
+                        rememberSurfaceSize(width, height)
+                        post { scheduleSurfaceSizeSync("onLayout", force = changed) }
+                    }
                 }
             }
         }
@@ -207,6 +239,30 @@ internal class MpvAndroidSurfaceController(
             }
             videoSurfaceView?.requestLayout()
             surfaceContainer?.requestLayout()
+            if (!onPlane) {
+                val container = surfaceContainer
+                val width = container?.width?.takeIf { it > 0 } ?: videoSurfaceView?.width ?: 0
+                val height = container?.height?.takeIf { it > 0 } ?: videoSurfaceView?.height ?: 0
+                if (width > 0 && height > 0) {
+                    rememberSurfaceSize(width, height)
+                    scheduleSurfaceSizeSync("rendererViews", force = true)
+                }
+            }
+        }
+    }
+
+    fun applySurfaceSizeLocked(mpv: MpvPlayer, force: Boolean = false) {
+        if (isDisposing()) return
+        val width = lastSurfaceWidth
+        val height = lastSurfaceHeight
+        if (width <= 0 || height <= 0) return
+        val sizeStr = "${width}x$height"
+        val sizeChanged = sizeStr != lastAppliedSurfaceSize
+        if (!force && !sizeChanged) return
+        lastAppliedSurfaceSize = sizeStr
+        runCatching { mpv.setProperty("android-surface-size", sizeStr) }
+        if ((sizeChanged || force) && !isPlaneActive() && isPaused()) {
+            schedulePausedGlRedraw()
         }
     }
 
@@ -245,10 +301,8 @@ internal class MpvAndroidSurfaceController(
         attachedVideoGeneration = targetVideoGen
         attachedOsdGeneration = targetOsdGen
 
-        if (!desiredPlane && realVideo != null && lastSurfaceWidth > 0 && lastSurfaceHeight > 0) {
-            val sizeStr = "${lastSurfaceWidth}x$lastSurfaceHeight"
-            lastAppliedSurfaceSize = sizeStr
-            runCatching { mpv.setProperty("android-surface-size", sizeStr) }
+        if (!desiredPlane && realVideo != null) {
+            applySurfaceSizeLocked(mpv, force = true)
         }
         if (desiredPlane && realVideo != null) {
             requestPlaneLayout(forceRectPublish = true)
@@ -256,6 +310,8 @@ internal class MpvAndroidSurfaceController(
     }
 
     fun detachViews(): MpvPlaceholderSurface? {
+        mainHandler.removeCallbacks(pausedRedrawAddRunnable)
+        mainHandler.removeCallbacks(pausedRedrawRemoveRunnable)
         videoSurfaceView?.holder?.removeCallback(videoSurfaceCallback)
         osdSurfaceView?.holder?.removeCallback(osdSurfaceCallback)
         videoSurfaceView = null
@@ -337,20 +393,12 @@ internal class MpvAndroidSurfaceController(
         }
 
         override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-            if (width > 0 && height > 0) {
-                lastSurfaceWidth = width
-                lastSurfaceHeight = height
-            }
-            if (dualSurfaceEnabled && isPlaneActive()) {
+            rememberSurfaceSize(width, height)
+            if (dualSurfaceEnabled && isPlaneActive() && isPlaneRequested()) {
                 postOnMain { publishCurrentVideoRect(force = true) }
-            } else if (width > 0 && height > 0) {
-                val sizeStr = "${width}x$height"
-                if (sizeStr != lastAppliedSurfaceSize) {
-                    lastAppliedSurfaceSize = sizeStr
-                    operationQueue.launch("surfaceSize") {
-                        currentPlayer()?.setProperty("android-surface-size", sizeStr)
-                    }
-                }
+            }
+            if (width > 0 && height > 0) {
+                scheduleSurfaceSizeSync("surfaceChanged", force = true)
             }
         }
 
@@ -377,6 +425,20 @@ internal class MpvAndroidSurfaceController(
             pendingOsdSurface = null
             if (attachedOsdSurface == null && !isPlaneActive() && !isPlaneRequested()) return
             handoffDestroyedSurface("osdSurfaceDestroyed")
+        }
+    }
+
+    private fun rememberSurfaceSize(width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
+        lastSurfaceWidth = width
+        lastSurfaceHeight = height
+    }
+
+    private fun scheduleSurfaceSizeSync(reason: String, force: Boolean) {
+        if (isDisposing()) return
+        operationQueue.launch(reason) {
+            val mpv = currentPlayer() ?: return@launch
+            applySurfaceSizeLocked(mpv, force = force)
         }
     }
 
@@ -407,11 +469,42 @@ internal class MpvAndroidSurfaceController(
         }
     }
 
+    // Adreno/Android EGL may render the first paused swap after ANativeWindow_setBuffersGeometry
+    // into an already-dequeued buffer of the previous orientation; trigger follow-up redraws so
+    // EGL dequeues and presents a buffer at the new geometry without seeking or re-decoding.
+    private val pausedRedrawRemoveRunnable = Runnable {
+        if (isDisposing()) return@Runnable
+        operationQueue.launch("pausedResizeRedrawCleanup") {
+            val mpv = currentPlayer() ?: return@launch
+            if (isDisposing()) return@launch
+            runCatching { mpv.command("osd-overlay", PAUSED_REDRAW_OVERLAY_ID, "none", "") }
+        }
+    }
+
+    private val pausedRedrawAddRunnable = Runnable {
+        if (isDisposing() || isPlaneActive() || !isPaused()) return@Runnable
+        operationQueue.launch("pausedResizeRedraw") {
+            val mpv = currentPlayer() ?: return@launch
+            if (isDisposing() || isPlaneActive() || !isPaused()) return@launch
+            runCatching { mpv.command("osd-overlay", PAUSED_REDRAW_OVERLAY_ID, "ass-events", "") }
+            mainHandler.removeCallbacks(pausedRedrawRemoveRunnable)
+            mainHandler.postDelayed(pausedRedrawRemoveRunnable, PAUSED_REDRAW_CLEANUP_DELAY_MS)
+        }
+    }
+
+    private fun schedulePausedGlRedraw() {
+        mainHandler.removeCallbacks(pausedRedrawAddRunnable)
+        mainHandler.postDelayed(pausedRedrawAddRunnable, PAUSED_REDRAW_DELAY_MS)
+    }
+
     private fun postOnMain(block: () -> Unit) {
         mainHandler.post(block)
     }
 
     private companion object {
         const val SURFACE_HANDOFF_TIMEOUT_MS = 2_000L
+        const val PAUSED_REDRAW_DELAY_MS = 40L
+        const val PAUSED_REDRAW_CLEANUP_DELAY_MS = 50L
+        const val PAUSED_REDRAW_OVERLAY_ID = "99"
     }
 }

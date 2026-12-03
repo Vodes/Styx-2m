@@ -133,6 +133,7 @@ class MpvAndroidBackend(
         currentPlayer = { player },
         isPlaneActive = { videoRouter.isPlaneActive },
         isPlaneRequested = { videoRouter.isPlaneRequested },
+        isPaused = { isPaused },
         onVideoSurfaceChanged = { surface ->
             latestVideoSurface = surface
             refreshRateController?.attachSurface(surface)

@@ -336,6 +336,9 @@ internal class MpvAndroidVideoRouter(
                 surfaceController.attachCurrentSurfacesLocked(mpv, targetRenderer = rendererName)
                 appliedGpuVoTarget = target
                 applyCheapRenderTierLocked(mpv, glVoActive = target != null)
+                if (target != null) {
+                    surfaceController.applySurfaceSizeLocked(mpv, force = true)
+                }
             } finally {
                 if (parkVideo && previousVid != null && previousVid != "no") {
                     runCatching { mpv.setProperty("vid", previousVid) }
