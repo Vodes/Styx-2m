@@ -1,0 +1,3 @@
+styx2m/src/*/assets/** linguist-vendored
+iosApp/**/Assets.xcassets/** linguist-vendored
+iosApp/**/Preview?Assets.xcassets/** linguist-vendored
