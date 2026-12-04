@@ -42,7 +42,7 @@ class AppActivity : ComponentActivity() {
             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         enableEdgeToEdge()
         val isTv = packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
-        getHttpClient("${BuildConfig.APP_NAME} (Android${if (isTv) "-TV" else ""}) - ${BuildConfig.APP_VERSION}", enableZstd = !isTv)
+        getHttpClient("${BuildConfig.APP_NAME} (Android${if (isTv) "-TV" else ""}) - ${BuildConfig.APP_VERSION}", enableZstd = true)
         settings["is-tv"] = isTv
         appConfig = { deviceAppConfig }
         Log.debugEnabled = true
